@@ -14,6 +14,7 @@ import StartingLessonCard from '../components/StartingLessonCard'
 import StudentProjectsPanel from '../components/StudentProjectsPanel'
 import { loadCurriculum } from '../lib/curriculumData'
 import { levelLabel } from '../lib/curriculum'
+import { isLevelComplete } from '../lib/studentProgress'
 import { formatShortDate, formatDisplayDate, formatTime12h } from '../lib/dates'
 import { todayISO } from '../lib/dates'
 import { useCentres } from '../lib/centres'
@@ -361,6 +362,8 @@ export default function StudentProfile() {
   const detailedVisits = attendanceStats.rows.filter(row => row.sessionNumber != null && (row.kind === 'attended' || row.kind === 'extra')).length
   const absent = attendanceStats.outstandingAbsences
   const needsAction = plan || student.pending_assessment_point_id || (progress && progress.current_kind !== 'normal' && progress.current_kind !== 'complete')
+  const levelComplete = isLevelComplete(progress)
+  const nextPastEnd = progress?.next_lesson_number != null && progress.total_lessons != null && progress.next_lesson_number > progress.total_lessons
   const remediationTitles = new Map(historySessions.map((session) => [session.id, session.remediation_title]))
   const assessmentBySession = new Map(assessments.map((assessment) => [assessment.attended_session_id, assessment]))
   const linkedRecordIds = new Set(historySessions.map((session) => session.lesson_record_id))
@@ -403,9 +406,11 @@ export default function StudentProfile() {
           <div>
             <div className="text-xs uppercase tracking-wide text-slate-600 mb-1">Current lesson</div>
             <div className="text-xl font-bold text-[color:var(--rt-ink)]">
-              {progress?.current_lesson_number != null
-                ? `${levelLabel({ name: progress.level_name ?? '' })} — Lesson ${progress.current_lesson_number}`
-                : 'Curriculum complete'}
+              {levelComplete
+                ? `${levelLabel({ name: progress?.level_name ?? '' })} — Level complete`
+                : progress?.current_lesson_number != null
+                  ? `${levelLabel({ name: progress.level_name ?? '' })} — Lesson ${progress.current_lesson_number}`
+                  : 'Curriculum complete'}
             </div>
             {progress?.current_lesson_title && (
               <div className="text-sm text-slate-600 mt-0.5">{progress.current_lesson_title}</div>
@@ -421,11 +426,13 @@ export default function StudentProfile() {
           <div>
             <div className="text-xs uppercase tracking-wide text-slate-600 mb-1">Next lesson</div>
             <div className="text-xl font-semibold text-slate-600">
-              {progress?.next_lesson_number != null
-                ? `${levelLabel({ name: progress.level_name ?? '' })} — Lesson ${progress.next_lesson_number}`
-                : '—'}
+              {levelComplete || nextPastEnd
+                ? '—'
+                : progress?.next_lesson_number != null
+                  ? `${levelLabel({ name: progress.level_name ?? '' })} — Lesson ${progress.next_lesson_number}`
+                  : '—'}
             </div>
-            {progress?.next_lesson_title && <div className="text-sm text-slate-600 mt-0.5">{progress.next_lesson_title}</div>}
+            {(!levelComplete && !nextPastEnd && progress?.next_lesson_title) && <div className="text-sm text-slate-600 mt-0.5">{progress.next_lesson_title}</div>}
           </div>
         </div>
         {(role === 'admin' || role === 'instructor') && (

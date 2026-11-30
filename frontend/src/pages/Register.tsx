@@ -434,7 +434,7 @@ export default function Register() {
     <div>
       <PageHeader
         title="Register"
-        subtitle={`${formatDisplayDate(date)} · ${dayName(date)} · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Centre unavailable'}${isHistorical ? ' · Historical' : isFuture ? ' · Upcoming' : ''}`}
+        subtitle={`${formatDisplayDate(date)} · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Centre unavailable'}${isHistorical ? ' · Historical' : isFuture ? ' · Upcoming' : ''}`}
         accent="green"
         actions={<button className="btn-primary" onClick={() => setShowAdd(true)}>+ Add to register</button>}
       />
