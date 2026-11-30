@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from '../src/pages/Dashboard'
 import { StatCard } from '../src/components/ui'
+import { clearDashboardCache } from '../src/lib/dashboardCache'
 
 type Row = Record<string, unknown>
 type Filter = { method: string; column: string; value: unknown }
@@ -62,6 +63,7 @@ async function mount() { await act(async () => { renderer = create(page()) }) }
 const statistic = (label: string) => renderer.root.findAllByType(StatCard).find((card) => card.props.label === label)!.props.value
 const requestNotice = () => renderer.root.findAllByType('a').find((link) => link.props.href === '/requests')!.findAllByType('span').find((span) => span.props.className === 'font-semibold')!.children.join('')
 beforeEach(() => {
+  clearDashboardCache()
   backend.centreId = 'a'; backend.brand = 'robothink'; backend.isAllCentres = false; backend.loading = false; backend.calls = []; backend.delayedStudents = null; backend.failTable = null
   const students = ['a', 'b', 'c'].map((id) => ({ id, full_name: `Student ${id.toUpperCase()}`, centre_id: id, brand: id === 'c' ? 'creative_iq' : 'robothink', active: true, preferred_day: 'Thursday', preferred_time: '16:00', current_lesson_id: 'lesson', date_joined: '2026-10-01', student_schedules: [] }))
   backend.tables = {
@@ -238,6 +240,19 @@ it('keeps older attended dates pending until an outcome is recorded for that dat
   expect(registerLink()).toHaveLength(1)
   await act(async () => renderer.unmount())
   backend.tables.attended_sessions = [{ ...visit, outcome: 'not_finished' }]
+  clearDashboardCache()
   await mount()
   expect(registerLink()).toHaveLength(0)
+})
+
+it('drops missing outcomes older than 90 days from the pending list', async () => {
+  backend.tables.attendance.push(
+    { student_id: 'a', centre_id: 'a', date: '2026-07-30', status: 'Completed' },
+    { student_id: 'a', centre_id: 'a', date: '2026-07-31', status: 'Completed' },
+  )
+  const registerLink = (date: string) => renderer.root.findByProps({ 'aria-labelledby': 'unmarked-heading' })
+    .findAllByType('a').filter((link) => link.props.href === `/register?date=${date}`)
+  await mount()
+  expect(registerLink('2026-07-30')).toHaveLength(0)
+  expect(registerLink('2026-07-31')).toHaveLength(1)
 })

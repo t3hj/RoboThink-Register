@@ -86,12 +86,20 @@ export default function ManagementDashboard() {
       const ids = students.map((student) => student.id)
       // Keep every page and batch the ID filters so a large centre does not
       // silently lose history or exceed URL limits. Empty centres issue no reads.
+      // Only the columns managementAnalytics and the follow-up/feedback panels
+      // read — the four tables stay full-history, the payload gets smaller.
+      const READ_COLUMNS: Record<string, string> = {
+        attendance: 'id,student_id,date,status,session_type,catch_up,time_in,time_out',
+        attended_sessions: 'id,student_id,date,session_number',
+        term_time_followups: 'id,student_id,session_block,status,next_follow_up_date,notes',
+        feedback_sheets: 'id,student_id,status,created_at',
+      }
       async function readRows<T>(table: string) {
         const result: T[] = []
         for (let offset = 0; offset < ids.length; offset += 100) {
           const batch = ids.slice(offset, offset + 100)
           const response = await fetchAllRows(() =>
-            supabase.from(table).select('*').in('student_id', batch).order('id'),
+            supabase.from(table).select(READ_COLUMNS[table] ?? '*').in('student_id', batch).order('id'),
           )
           if (response.error) throw response.error
           result.push(...((response.data ?? []) as T[]))
