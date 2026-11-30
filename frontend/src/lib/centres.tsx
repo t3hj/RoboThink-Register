@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { useAuth } from './auth'
-import { useBrand } from './brand'
+import { useBrand, type BrandId } from './brand'
 import type { Centre, StaffCentre } from '../types'
 
 const SELECTED_CENTRE_KEY = 'robothink.selectedCentreId'
@@ -25,43 +25,123 @@ function readStoredCentreId() {
   return typeof window === 'undefined' ? null : window.localStorage.getItem(SELECTED_CENTRE_KEY)
 }
 
+function errorMessage(failure: unknown): string {
+  return failure instanceof Error ? failure.message : 'Unable to load centre access'
+}
+
 export function CentreProvider({ children }: { children: React.ReactNode }) {
-  const { profile, role } = useAuth()
+  const { user, profile, role } = useAuth()
   const { activeBrand } = useBrand()
   const [centres, setCentres] = useState<Centre[]>([])
   const [assignments, setAssignments] = useState<StaffCentre[]>([])
   const [selectedCentreId, setSelectedCentreIdState] = useState<string | null>(readStoredCentreId)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Which brand / profile the loaded lists belong to. The centres list only
+  // needs a brand, so it can load before the profile row arrives; the
+  // assignments are keyed by the profile id and still wait for it.
+  const [centresBrand, setCentresBrand] = useState<BrandId | null>(null)
+  const [assignmentsProfileId, setAssignmentsProfileId] = useState<string | null>(null)
+
+  const loadCentres = async (brand: BrandId) => {
+    const { data, error: queryError } = await supabase.from('centres').select('*').eq('brand', brand).order('name')
+    if (queryError) throw queryError
+    return (data ?? []) as Centre[]
+  }
+
+  const loadAssignments = async (profileId: string) => {
+    const { data, error: queryError } = await supabase.from('staff_centres').select('staff_id, centre_id, created_at').eq('staff_id', profileId)
+    if (queryError) throw queryError
+    return (data ?? []) as StaffCentre[]
+  }
 
   const refresh = async () => {
     if (!profile) {
       setCentres([])
       setAssignments([])
+      setCentresBrand(null)
+      setAssignmentsProfileId(null)
       setLoading(false)
       return
     }
     setLoading(true)
     setError(null)
-    const [centresRes, assignmentsRes] = await Promise.all([
-      supabase.from('centres').select('*').eq('brand', activeBrand).order('name'),
-      supabase.from('staff_centres').select('staff_id, centre_id, created_at').eq('staff_id', profile.id),
-    ])
-    if (centresRes.error || assignmentsRes.error) {
-      setError(centresRes.error?.message ?? assignmentsRes.error?.message ?? 'Unable to load centre access')
+    try {
+      const [nextCentres, nextAssignments] = await Promise.all([loadCentres(activeBrand), loadAssignments(profile.id)])
+      setCentres(nextCentres)
+      setAssignments(nextAssignments)
+      setCentresBrand(activeBrand)
+      setAssignmentsProfileId(profile.id)
+    } catch (failure) {
+      setError(errorMessage(failure))
       setCentres([])
       setAssignments([])
+      setCentresBrand(null)
+      setAssignmentsProfileId(null)
+    } finally {
       setLoading(false)
-      return
     }
-    setCentres((centresRes.data ?? []) as Centre[])
-    setAssignments((assignmentsRes.data ?? []) as StaffCentre[])
-    setLoading(false)
   }
 
   useEffect(() => {
-    void refresh()
-  }, [profile?.id, activeBrand])
+    let cancelled = false
+    async function boot() {
+      // Signed out: nothing to load.
+      if (!user) {
+        setCentres([])
+        setAssignments([])
+        setCentresBrand(null)
+        setAssignmentsProfileId(null)
+        setError(null)
+        setLoading(false)
+        return
+      }
+      const needsCentres = centresBrand !== activeBrand
+      const needsAssignments = !!profile && assignmentsProfileId !== profile.id
+      if (!needsCentres && !needsAssignments) {
+        // Everything for this brand and profile is already loaded. Only
+        // clear the spinner once the profile's assignments are in: pages
+        // gate on this flag, so it must stay set while they are outstanding.
+        if (!profile || assignmentsProfileId === profile.id) setLoading(false)
+        return
+      }
+      if (needsCentres || needsAssignments) setLoading(true)
+      setError(null)
+      try {
+        await Promise.all([
+          // The centres list needs only a brand, so it starts as soon as
+          // the session is known — while the profile fetch runs in parallel
+          // in AuthProvider — instead of waiting for the profile row.
+          needsCentres
+            ? loadCentres(activeBrand).then((rows) => {
+              if (cancelled) return
+              setCentres(rows)
+              setCentresBrand(activeBrand)
+            })
+            : Promise.resolve(),
+          needsAssignments && profile
+            ? loadAssignments(profile.id).then((rows) => {
+              if (cancelled) return
+              setAssignments(rows)
+              setAssignmentsProfileId(profile.id)
+            })
+            : Promise.resolve(),
+        ])
+      } catch (failure) {
+        if (cancelled) return
+        setError(errorMessage(failure))
+        setCentres([])
+        setAssignments([])
+        setCentresBrand(null)
+        setAssignmentsProfileId(null)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    void boot()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, profile?.id, activeBrand])
 
   const brandCentres = useMemo(() => centres.filter((centre) => centre.brand === activeBrand), [centres, activeBrand])
   const assignedIds = useMemo(() => new Set(assignments.map((assignment) => assignment.centre_id)), [assignments])

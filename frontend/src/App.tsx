@@ -23,6 +23,23 @@ const Requests = lazy(() => import('./pages/Requests'))
 const ImportStudents = lazy(() => import('./pages/ImportStudents'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 
+/** Warm a route's chunk on hover/focus so the first visit to a tab does not
+ * pay the download then. Calling import() early only fills the module
+ * cache; the lazy() route above reuses the loaded module. */
+const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
+  '/': () => import('./pages/Dashboard'),
+  '/register': () => import('./pages/Register'),
+  '/students': () => import('./pages/Students'),
+  '/requests': () => import('./pages/Requests'),
+  '/import': () => import('./pages/ImportStudents'),
+  '/curriculum': () => import('./pages/Curriculum'),
+  '/reports': () => import('./pages/Reports'),
+  '/analytics': () => import('./pages/InstructorAnalytics'),
+  '/management': () => import('./pages/ManagementDashboard'),
+  '/staff': () => import('./pages/StaffManagement'),
+  '/help': () => import('./pages/Help'),
+}
+
 /** Each route lists which roles can see it. Management gets its own,
  *  separate, read-only area rather than the day-to-day operational pages —
  *  RLS enforces the read-only part server-side; this just keeps their UI
@@ -66,7 +83,7 @@ function Layout() {
       </a>
       <div className="brand-stripe" aria-hidden />
       <div className="max-w-7xl mx-auto px-3 sm:px-4 py-3 sm:py-4 lg:py-6 grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-6">
-        <AppNavigation items={items} />
+        <AppNavigation items={items} onPrefetchRoute={(to) => { void ROUTE_LOADERS[to]?.() }} />
 
         <main id="main-content" className="lg:col-span-4 min-w-0">
           <div key={activeBrand} className="page-enter">
