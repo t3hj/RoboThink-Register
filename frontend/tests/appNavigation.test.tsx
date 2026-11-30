@@ -25,3 +25,15 @@ describe('compact navigation', () => {
     expect(toggle().props['aria-expanded']).toBe(false)
   })
 })
+
+describe('route prefetch', () => {
+  it('warms the route chunk on hover and focus', async () => {
+    const prefetch = vi.fn()
+    await act(async () => { renderer = create(<MemoryRouter><AppNavigation items={[{ to: '/register', label: 'Register' }]} onPrefetchRoute={prefetch} /></MemoryRouter>) })
+    const link = () => renderer.root.findByType('a')
+    await act(async () => { link().props.onMouseEnter() })
+    expect(prefetch).toHaveBeenCalledWith('/register')
+    await act(async () => { link().props.onFocus() })
+    expect(prefetch).toHaveBeenCalledTimes(2)
+  })
+})

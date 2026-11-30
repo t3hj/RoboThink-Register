@@ -8,7 +8,7 @@ import BrandSwitcher from './BrandSwitcher'
 
 const DOT_COLOURS = ['var(--rt-yellow)', 'var(--rt-green)', 'var(--rt-blue)', 'var(--rt-red)']
 
-export default function AppNavigation({ items }: { items: { to: string; label: string; end?: boolean }[] }) {
+export default function AppNavigation({ items, onPrefetchRoute }: { items: { to: string; label: string; end?: boolean }[]; onPrefetchRoute?: (to: string) => void }) {
   const { profile, role, signOut } = useAuth()
   const { activeBrand } = useBrand()
   const { activeCentres, assignedCentres, selectedCentreId, selectedCentre, isAllCentres, loading, error, setSelectedCentreId } = useCentres()
@@ -50,7 +50,7 @@ export default function AppNavigation({ items }: { items: { to: string; label: s
           {activeBrand === 'robothink' && <MascotCrew className="hidden lg:block mb-4 pb-3 border-b border-slate-100" />}
           <nav className="flex flex-col gap-1.5" aria-label="Main navigation">
             {items.map((item, index) => (
-              <NavLink key={item.to} to={item.to} end={item.end} onClick={closeMenu} className="nav-link">
+              <NavLink key={item.to} to={item.to} end={item.end} onClick={closeMenu} onMouseEnter={() => onPrefetchRoute?.(item.to)} onFocus={() => onPrefetchRoute?.(item.to)} className="nav-link">
                 <span className="nav-dot" style={{ '--dot': DOT_COLOURS[index % DOT_COLOURS.length] } as React.CSSProperties} aria-hidden />
                 {item.label}
               </NavLink>

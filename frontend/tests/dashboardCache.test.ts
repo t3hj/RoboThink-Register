@@ -21,6 +21,7 @@ const payload: DashboardData = {
   unmarked: [],
   pendingRequests: 0,
   needsLesson: 0,
+  missingOutcomesFullHistory: false,
 }
 
 beforeEach(() => {

@@ -15,6 +15,15 @@ it('discards partial data when a later page fails', async () => {
   expect(await fetchAllRows(() => ({ range })))
     .toEqual({ data: null, error: { message: 'Connection lost' } })
 })
+
+it('asks for 1,000-row pages', async () => {
+  const rows = Array.from({ length: 1500 }, (_, id) => ({ id }))
+  const range = vi.fn(async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null }))
+  const result = await fetchAllRows(() => ({ range }))
+  expect(result.data).toEqual(rows)
+  expect(range.mock.calls[0]).toEqual([0, 999])
+  expect(range.mock.calls[1]).toEqual([1000, 1999])
+})
 it('turns a network exception into a recoverable read error', async () => {
   expect(await fetchAllRows(() => ({ range: () => Promise.reject(new Error('Offline')) })))
     .toEqual({ data: null, error: { message: 'Offline' } })
@@ -43,4 +52,26 @@ it('returns the first error without partial data', async () => {
     .mockResolvedValueOnce({ data: null, error: { message: 'Batch failed' } })
   expect(await queryInBatches(ids, runBatch)).toEqual({ data: null, error: { message: 'Batch failed' }, count: null })
   expect(runBatch).toHaveBeenCalledTimes(2)
+})
+
+it('starts every batch before waiting for any of them, and keeps rows in slice order', async () => {
+  const ids = Array.from({ length: 250 }, (_, index) => `id-${index}`)
+  const started: string[][] = []
+  const resolvers: (() => void)[] = []
+  const runBatch = vi.fn((batch: string[]) => new Promise<{ data: { id: string }[]; error: null }>((resolve) => {
+    started.push(batch)
+    resolvers.push(() => resolve({ data: batch.map((id) => ({ id })), error: null }))
+  }))
+  const pending = queryInBatches(ids, runBatch)
+  await Promise.resolve()
+  expect(started.map((batch) => batch.length)).toEqual([100, 100, 50])
+  expect(resolvers).toHaveLength(3)
+  // Resolve out of order: the last slice first.
+  resolvers[2]()
+  resolvers[0]()
+  resolvers[1]()
+  const result = await pending
+  expect(result.data?.map((row) => row.id)).toEqual(ids)
+  expect(result.error).toBeNull()
+  expect(result.count).toBeNull()
 })

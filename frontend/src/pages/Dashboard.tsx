@@ -8,17 +8,21 @@ import { PageHeader, StatCard, LoadingPanel, ErrorPanel, EmptyState, StatusBadge
 import CollapsiblePanel from '../components/CollapsiblePanel'
 import { fetchAllRows, queryInBatches } from '../lib/pagination'
 import { clearInflightDashboardData, getDashboardData, getInflightDashboardData, setDashboardData, setInflightDashboardData, type DashboardData } from '../lib/dashboardCache'
+import { loadMissingOutcomes, type MissingOutcomeRow } from '../lib/missingOutcomes'
 import { attendanceState } from '../lib/attendedSessionsUi'
 import { RobotWave } from '../components/RobotArt'
 import { todayISO, dayName, formatDisplayDate, addDays } from '../lib/dates'
 import { isExpectedOnDate, findUnmarkedSessions } from '../lib/attendanceStats'
 import type { Attendance, Student, LessonRecord, StudentProgress, StudentRequiringAction } from '../types'
 
-/** Missing lesson outcomes are only chased for one term. A term-time block
- *  is 12 sessions, about 12 weeks, so 90 days covers it; registers older
- *  than that are closed and a missing outcome that old is no longer
- *  actionable. Bounding the two history scans below to this window is what
- *  keeps the dashboard inside the statement timeout. */
+/** Missing lesson outcomes are only chased for one term when the database
+ * does not have the get_missing_outcomes RPC yet. A term-time block is 12
+ * sessions, about 12 weeks, so 90 days covers it; registers older than that
+ * are closed and a missing outcome that old is no longer actionable. Once
+ * the RPC is applied it restores the full history (see loadMissingOutcomes
+ * below) and this bound only guards the fallback. Bounding the two fallback
+ * scans to this window is what keeps the dashboard inside the statement
+ * timeout before the RPC exists. */
 const OUTCOME_HISTORY_DAYS = 90
 
 export default function Dashboard() {
@@ -102,7 +106,9 @@ export default function Dashboard() {
         return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
       }
       // Never fall back to an unfiltered query for an empty centre.
-      const [attendanceRes, lessonsRes, progressRes, actionRes, feedbackRes, recentAttRes, sessionsRes, presentRes, outcomesRes] = ids.length ? await Promise.all([
+      const sessionKey = (row: { centre_id: string; student_id: string; date: string }) =>
+        [row.centre_id, row.student_id, row.date].join('/')
+      const [attendanceRes, lessonsRes, progressRes, actionRes, feedbackRes, recentAttRes, sessionsRes, missingRes] = ids.length ? await Promise.all([
         queryInBatches(ids, attendanceFor),
         queryInBatches(ids, (batch) => supabase.from('lesson_records').select('*, profiles(name), levels(name)').in('student_id', batch).eq('status', 'completed').order('created_at', { ascending: false }).limit(8)),
         queryInBatches(ids, (batch) => supabase.from('student_progress').select('*').in('student_id', batch)),
@@ -110,19 +116,35 @@ export default function Dashboard() {
         queryInBatches(ids, (batch) => supabase.from('feedback_sheets').select('id', { count: 'exact', head: true }).in('student_id', batch).neq('status', 'given')),
         queryInBatches(ids, (batch) => supabase.from('attendance').select('student_id,date').in('student_id', batch).gte('date', lookbackStart).lte('date', yesterday)),
         queryInBatches(ids, sessionsFor),
-        queryInBatches(ids, (batch) => fetchAllRows<{ student_id: string; date: string; centre_id: string }>(() => {
-          const query = supabase.from('attendance').select('student_id,date,centre_id').in('student_id', batch)
-            .in('status', ['Arrived', 'Completed']).gte('date', outcomeHistoryStart).lte('date', today).order('id')
-          return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
-        })),
-        queryInBatches(ids, (batch) => fetchAllRows<{ student_id: string; date: string; centre_id: string }>(() => {
-          const query = supabase.from('attended_sessions').select('student_id,date,centre_id').in('student_id', batch)
-            .not('outcome', 'is', null).gte('date', outcomeHistoryStart).lte('date', today).order('id')
-          return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
-        })),
-      ]) : [empty, empty, empty, empty, empty, empty, empty, empty, empty]
+        // The missing-outcome list used to need two history scans (every
+        // present mark + every recorded outcome, joined client-side). The
+        // get_missing_outcomes RPC does that join in Postgres and restores
+        // the full history the 90-day bound cut off — but only once the
+        // function exists live. Until then, fall back to the 90-day scans.
+        (async (): Promise<{ data: MissingOutcomeRow[]; error: null; fullHistory: boolean }> => {
+          const rpc = await loadMissingOutcomes(ids, selectedCentreId, today)
+          if (rpc.rows) return { data: rpc.rows, error: null, fullHistory: true }
+          if (rpc.error) throw rpc.error
+          const [presentRes, outcomesRes] = await Promise.all([
+            queryInBatches(ids, (batch) => fetchAllRows<{ student_id: string; date: string; centre_id: string }>(() => {
+              const query = supabase.from('attendance').select('student_id,date,centre_id').in('student_id', batch)
+                .in('status', ['Arrived', 'Completed']).gte('date', outcomeHistoryStart).lte('date', today).order('id')
+              return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
+            })),
+            queryInBatches(ids, (batch) => fetchAllRows<{ student_id: string; date: string; centre_id: string }>(() => {
+              const query = supabase.from('attended_sessions').select('student_id,date,centre_id').in('student_id', batch)
+                .not('outcome', 'is', null).gte('date', outcomeHistoryStart).lte('date', today).order('id')
+              return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
+            })),
+          ])
+          const fallbackError = presentRes.error ?? outcomesRes.error
+          if (fallbackError) throw fallbackError
+          const recorded = new Set((outcomesRes.data ?? []).map(sessionKey))
+          return { data: (presentRes.data ?? []).filter((row) => !recorded.has(sessionKey(row))), error: null, fullHistory: false }
+        })(),
+      ]) : [empty, empty, empty, empty, empty, empty, empty, { data: [], error: null, fullHistory: false }]
       if (!isCurrent()) return null
-      const queryError = attendanceRes.error ?? lessonsRes.error ?? progressRes.error ?? actionRes.error ?? feedbackRes.error ?? recentAttRes.error ?? sessionsRes.error ?? presentRes.error ?? outcomesRes.error
+      const queryError = attendanceRes.error ?? lessonsRes.error ?? progressRes.error ?? actionRes.error ?? feedbackRes.error ?? recentAttRes.error ?? sessionsRes.error
       if (queryError) throw queryError
       const progressMap = new Map(((progressRes.data ?? []) as StudentProgress[]).map((p) => [p.student_id, p]))
       const withProgress: DashboardData['expected'] = students.map((s) => ({ ...s, progress: progressMap.get(s.id) ?? null }))
@@ -131,15 +153,12 @@ export default function Dashboard() {
       const recentLessons = ((lessonsRes.data ?? []) as LessonRecord[])
         .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
         .slice(0, 8)
-      const sessionKey = (row: { centre_id: string; student_id: string; date: string }) =>
-        [row.centre_id, row.student_id, row.date].join('/')
-      const recorded = new Set(outcomesRes.data?.map(sessionKey))
+      // The RPC and the fallback scans both return only rows with no
+      // recorded outcome, so this just joins them to the student list.
       const byId = new Map(students.map(student => [student.id, student]))
-      const missingOutcomes = (presentRes.data ?? []).flatMap(row => {
+      const missingOutcomes = (missingRes.data ?? []).flatMap(row => {
         const student = byId.get(row.student_id)
-        return student && !recorded.has(sessionKey(row))
-          ? [{ date: row.date, student, reason: 'Lesson outcome missing' }]
-          : []
+        return student ? [{ date: row.date, student, reason: 'Lesson outcome missing' }] : []
       })
       return {
         expected: withProgress.filter((s) => s.active && (isExpectedOnDate(s, today) || attendanceRes.data?.some((a) => a.student_id === s.id) || sessionsRes.data?.some((session) => session.student_id === s.id))),
@@ -151,6 +170,7 @@ export default function Dashboard() {
         feedbackOutstanding: feedbackRes.count ?? 0,
         pendingRequests: requestsRes.count ?? 0,
         needsLesson: students.filter((s) => s.active && !s.current_lesson_id).length,
+        missingOutcomesFullHistory: missingRes.fullHistory,
         unmarked: [
           ...missingOutcomes,
           ...findUnmarkedSessions(students, (recentAttRes.data ?? []) as Attendance[], lookbackStart, yesterday)
@@ -328,7 +348,7 @@ export default function Dashboard() {
           <span className={`badge ${data.unmarked.length > 0 ? 'badge-assess' : ''}`}>{data.unmarked.length}</span>
         </div>
         <p className="text-xs text-slate-600 mb-3">
-          Missing attendance marks appear for 14 days. Attended sessions from the last 90 days stay here until a lesson outcome is recorded.
+          Missing attendance marks appear for 14 days. {data.missingOutcomesFullHistory ? 'Attended sessions stay here until a lesson outcome is recorded.' : 'Attended sessions from the last 90 days stay here until a lesson outcome is recorded.'}
         </p>
         {data.unmarked.length === 0 ? (
           <EmptyState title="No outstanding register entries" />

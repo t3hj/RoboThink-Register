@@ -16,6 +16,9 @@ export interface DashboardData {
   unmarked: (UnmarkedSession & { reason: string })[]
   pendingRequests: number
   needsLesson: number
+  /** True when the missing-outcome list came from the RPC and covers the full
+   * history; false when it came from the 90-day fallback scans. */
+  missingOutcomesFullHistory: boolean
 }
 
 /** How long a dashboard payload is served from memory before the next
