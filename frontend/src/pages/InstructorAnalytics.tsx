@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { fetchAllRows } from '../lib/pagination'
+import { fetchAllRows, queryInBatches } from '../lib/pagination'
 import { supabase } from '../lib/supabaseClient'
+import { useBrand } from '../lib/brand'
+import { useCentres } from '../lib/centres'
 import { PageHeader, StatCard, LoadingPanel, ErrorPanel, EmptyState, StatusBadge } from '../components/ui'
 import { todayISO, addDays, formatShortDate } from '../lib/dates'
 import { parseLevelName } from '../lib/curriculum'
@@ -10,7 +12,13 @@ import { AttendanceTrendChart, lastTwelveWeekStarts, weeklyAttendancePoints } fr
 import type { Attendance, Student, StudentProgress } from '../types'
 
 export default function InstructorAnalytics() {
+  const { selectedCentreId, selectedCentre, isAllCentres, loading: centresLoading, error: centresError, refresh: refreshCentres } = useCentres()
+  const { activeBrand } = useBrand()
   const today = todayISO()
+  const scope = JSON.stringify([today, activeBrand, selectedCentreId, isAllCentres, centresLoading, centresError])
+  const activeScope = useRef(scope)
+  activeScope.current = scope
+  const requestId = useRef(0)
   const [students, setStudents] = useState<Student[]>([])
   const [progress, setProgress] = useState<StudentProgress[]>([])
   const [todayAttendance, setTodayAttendance] = useState<Attendance[]>([])
@@ -29,30 +37,62 @@ export default function InstructorAnalytics() {
   const trendStart = weekStarts[0]
 
   const load = useCallback(async () => {
+    if (centresLoading || centresError || (!selectedCentreId && !isAllCentres)) return
+    const requestedScope = JSON.stringify([today, activeBrand, selectedCentreId, isAllCentres, centresLoading, centresError])
+    const request = ++requestId.current
+    const isCurrent = () => request === requestId.current && activeScope.current === requestedScope
     setLoading(true)
     setError(null)
-    const [sRes, pRes, trendRes] = await Promise.all([
-      fetchAllRows(() => supabase.from('students').select('*, student_schedules(day_of_week,start_time,active)').eq('active', true).order('full_name').order('id')),
-      fetchAllRows(() => supabase.from('student_progress').select('*').order('student_id')),
-      fetchAllRows(() => supabase.from('attendance').select('*').gte('date', trendStart).lte('date', today).order('id')),
-    ])
-    if (sRes.error || pRes.error || trendRes.error) {
-      setError(sRes.error?.message ?? pRes.error?.message ?? trendRes.error?.message ?? 'Unable to load analytics')
+    // First resolve the working centre's students. The student_progress view
+    // exposes no centre_id, so its rows are read by student id below.
+    const studentsFor = () => {
+      let query = supabase.from('students').select('*, student_schedules(day_of_week,start_time,active)').eq('active', true).eq('brand', activeBrand).order('full_name').order('id')
+      if (selectedCentreId) query = query.eq('centre_id', selectedCentreId)
+      return query
+    }
+    const studentsRes = await fetchAllRows(studentsFor)
+    if (!isCurrent()) return
+    if (studentsRes.error) {
+      setError(studentsRes.error.message ?? 'Unable to load analytics')
       setLoading(false)
       return
     }
-    setStudents((sRes.data ?? []) as Student[])
-    setProgress((pRes.data ?? []) as StudentProgress[])
+    const students = (studentsRes.data ?? []) as Student[]
+    const ids = students.map((student) => student.id)
+    // Never fall back to an unfiltered query for an empty centre:
+    // queryInBatches issues no reads for an empty id list.
+    const attendanceFor = (batch: string[]) => {
+      const query = supabase.from('attendance').select('*').in('student_id', batch).gte('date', trendStart).lte('date', today).order('id')
+      return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
+    }
+    const [progressRes, trendRes] = await Promise.all([
+      queryInBatches(ids, (batch) => supabase.from('student_progress').select('*').in('student_id', batch).order('student_id')),
+      queryInBatches(ids, attendanceFor),
+    ])
+    if (!isCurrent()) return
+    if (progressRes.error || trendRes.error) {
+      setError(progressRes.error?.message ?? trendRes.error?.message ?? 'Unable to load analytics')
+      setLoading(false)
+      return
+    }
+    setStudents(students)
+    setProgress((progressRes.data ?? []) as StudentProgress[])
     const marks = (trendRes.data ?? []) as Attendance[]
     setTodayAttendance(marks.filter(row => row.date === today))
     setWeekAttendance(marks.filter(row => row.date >= weekStart))
     setTrendAttendance(marks)
     setLoading(false)
-  }, [today, weekStart, trendStart])
+  }, [today, weekStart, trendStart, activeBrand, selectedCentreId, isAllCentres, centresLoading, centresError])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  // A student picked in one centre must not linger when the scope changes:
+  // the history lookup below would otherwise fetch a student outside it.
+  useEffect(() => {
+    setSelectedStudentId('')
+  }, [selectedCentreId, isAllCentres, activeBrand])
 
   useEffect(() => {
     if (!selectedStudentId) {
@@ -142,12 +182,15 @@ export default function InstructorAnalytics() {
     ? attendanceFlag({ rows: studentHistory, today, hasSchedule: Boolean(selectedStudent.preferred_day), frequency: selectedStudent.attendance_pattern })
     : null
 
+  if (centresLoading) return <LoadingPanel label="Loading working centre…" />
+  if (centresError) return <ErrorPanel message={centresError} onRetry={() => void refreshCentres()} />
+  if (!selectedCentreId && !isAllCentres) return <EmptyState title="No working centre available" hint="Please contact an administrator to check your centre assignment." />
   if (loading) return <LoadingPanel label="Loading analytics…" />
   if (error) return <ErrorPanel message={error} onRetry={() => void load()} />
 
   return (
     <div>
-      <PageHeader title="Analytics" subtitle="Instructor view — today, this week, and individual students" accent="green" />
+      <PageHeader title="Analytics" subtitle={`Instructor view — today, this week, and individual students · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Working centre'}`} accent="green" />
 
       <h2 className="text-lg font-semibold mb-3">Attendance and follow-up · Last 12 weeks</h2>
       <div className="grid lg:grid-cols-2 gap-6 mb-6">
