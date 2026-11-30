@@ -2,7 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from '../src/pages/Dashboard'
-import { StatCard } from '../src/components/ui'
+import { PageHeader, StatCard } from '../src/components/ui'
 import { clearDashboardCache } from '../src/lib/dashboardCache'
 
 type Row = Record<string, unknown>
@@ -91,6 +91,10 @@ beforeEach(() => {
 afterEach(async () => { if (renderer) await act(async () => renderer.unmount()) })
 
 describe('dashboard working-centre scope', () => {
+  it('shows the date once in the header subtitle', async () => {
+    await mount()
+    expect(renderer.root.findByType(PageHeader).props.subtitle).toBe('Thu, 29 Oct 2026 · Centre a')
+  })
   it('scopes students, counts, history and follow-ups to the selected centre', async () => {
     await mount()
     expect(statistic('Expected today')).toBe(1)
@@ -250,6 +254,8 @@ it('keeps older attended dates pending until an outcome is recorded for that dat
     .findAllByType('a').filter(link => link.props.href === '/register?date=2026-10-01')
   await mount()
   expect(registerLink()).toHaveLength(1)
+  expect(JSON.stringify(renderer.toJSON())).toContain('Thu, 1 Oct 2026')
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('Thursday Thu, 1 Oct 2026')
   await act(async () => renderer.unmount())
   backend.tables.attended_sessions = [{ ...visit, outcome: 'not_finished' }]
   clearDashboardCache()

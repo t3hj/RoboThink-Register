@@ -11,7 +11,7 @@ import { clearInflightDashboardData, getDashboardData, getInflightDashboardData,
 import { loadMissingOutcomes, type MissingOutcomeRow } from '../lib/missingOutcomes'
 import { attendanceState } from '../lib/attendedSessionsUi'
 import { RobotWave } from '../components/RobotArt'
-import { todayISO, dayName, formatDisplayDate, addDays } from '../lib/dates'
+import { todayISO, formatDisplayDate, addDays } from '../lib/dates'
 import { isExpectedOnDate, findUnmarkedSessions } from '../lib/attendanceStats'
 import type { Attendance, Student, LessonRecord, StudentProgress, StudentRequiringAction } from '../types'
 
@@ -231,7 +231,7 @@ export default function Dashboard() {
     <div>
       <PageHeader
         title="Today at a glance"
-        subtitle={`${formatDisplayDate(today)} · ${dayName(today)} · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Working centre'}`}
+        subtitle={`${formatDisplayDate(today)} · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Working centre'}`}
         accent="yellow"
         actions={
           <Link to="/register" className="btn-primary">
@@ -358,7 +358,7 @@ export default function Dashboard() {
               <li key={`${student.id}-${date}`} className="py-2 flex items-center justify-between gap-3 text-sm">
                 <div className="min-w-0">
                   <Link to={`/students/${student.id}`} className="font-medium hover:underline truncate block">{student.full_name}</Link>
-                  <span className="text-xs text-slate-600">{dayName(date)} {formatDisplayDate(date)} · {reason}</span>
+                  <span className="text-xs text-slate-600">{formatDisplayDate(date)} · {reason}</span>
                 </div>
                 <Link to={`/register?date=${date}`} className="btn-ghost text-xs whitespace-nowrap">Open register</Link>
               </li>
