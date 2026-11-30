@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
 import { CentreProvider } from './lib/centres'
 import { BrandProvider, useBrand } from './lib/brand'
@@ -58,7 +58,6 @@ function RoleRoute({ roles, children }: { roles: Role[]; children: React.ReactNo
 function Layout() {
   const { role } = useAuth()
   const { activeBrand } = useBrand()
-  const { pathname } = useLocation()
   const items = NAV.filter((item) => !role || item.roles.includes(role))
   return (
     <div data-brand={activeBrand} className="min-h-screen bg-[color:var(--rt-paper)] text-[color:var(--rt-ink)]">
@@ -70,7 +69,7 @@ function Layout() {
         <AppNavigation items={items} />
 
         <main id="main-content" className="lg:col-span-4 min-w-0">
-          <div key={`${activeBrand}:${pathname}`} className="page-enter">
+          <div key={activeBrand} className="page-enter">
           <Suspense fallback={<LoadingPanel label="Loading page…" />}>
           <Routes>
             <Route path="/" element={<RoleRoute roles={['admin', 'instructor']}><Dashboard /></RoleRoute>} />

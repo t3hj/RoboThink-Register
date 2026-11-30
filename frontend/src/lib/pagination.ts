@@ -22,3 +22,33 @@ export async function fetchAllRows<T>(makeQuery: () => PageQuery<T>): Promise<Pa
     return { data: null, error: { message: error instanceof Error ? error.message : 'Unable to load all records' } }
   }
 }
+
+const BATCH_SIZE = 100
+
+interface BatchResult<T> {
+  data: T[] | null
+  error: { message: string } | null
+  count: number | null
+}
+
+/** Split a large id list into 100-id slices and run one query per slice,
+ * concatenating the rows. Keeps any single request under the URL-length /
+ * oversized-request limits that silently truncate unbatched `.in()` filters
+ * on large centres. Returns the first error (with no partial data) and the
+ * summed exact count when the query asked for one. Issues no queries for an
+ * empty id list. */
+export async function queryInBatches<T>(
+  ids: string[],
+  runBatch: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null; count?: number | null }>,
+): Promise<BatchResult<T>> {
+  const rows: T[] = []
+  let totalCount: number | null = null
+  for (let offset = 0; offset < ids.length; offset += BATCH_SIZE) {
+    const batch = ids.slice(offset, offset + BATCH_SIZE)
+    const { data, error, count } = await runBatch(batch)
+    if (error) return { data: null, error, count: null }
+    rows.push(...(data ?? []))
+    if (typeof count === 'number') totalCount = (totalCount ?? 0) + count
+  }
+  return { data: rows, error: null, count: totalCount }
+}

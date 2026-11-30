@@ -6,29 +6,20 @@ import { useCentres } from '../lib/centres'
 import { useBrand } from '../lib/brand'
 import { PageHeader, StatCard, LoadingPanel, ErrorPanel, EmptyState, StatusBadge } from '../components/ui'
 import CollapsiblePanel from '../components/CollapsiblePanel'
-import { fetchAllRows } from '../lib/pagination'
+import { fetchAllRows, queryInBatches } from '../lib/pagination'
+import { clearInflightDashboardData, getDashboardData, getInflightDashboardData, setDashboardData, setInflightDashboardData, type DashboardData } from '../lib/dashboardCache'
 import { attendanceState } from '../lib/attendedSessionsUi'
 import { RobotWave } from '../components/RobotArt'
 import { todayISO, dayName, formatDisplayDate, addDays } from '../lib/dates'
-import { isExpectedOnDate, findUnmarkedSessions, type UnmarkedSession } from '../lib/attendanceStats'
-import type { Attendance, AttendedSession, Student, LessonRecord, StudentProgress, StudentRequiringAction } from '../types'
+import { isExpectedOnDate, findUnmarkedSessions } from '../lib/attendanceStats'
+import type { Attendance, Student, LessonRecord, StudentProgress, StudentRequiringAction } from '../types'
 
-interface UpcomingStudent extends Student {
-  progress: StudentProgress | null
-}
-
-interface DashboardData {
-  expected: UpcomingStudent[]
-  attendance: Attendance[]
-  sessionsToday: Pick<AttendedSession, 'student_id' | 'outcome' | 'actual_lesson_id' | 'project_id'>[]
-  recentLessons: LessonRecord[]
-  totals: { total: number; active: number }
-  needsAction: StudentRequiringAction[]
-  feedbackOutstanding: number
-  unmarked: (UnmarkedSession & { reason: string })[]
-  pendingRequests: number
-  needsLesson: number
-}
+/** Missing lesson outcomes are only chased for one term. A term-time block
+ *  is 12 sessions, about 12 weeks, so 90 days covers it; registers older
+ *  than that are closed and a missing outcome that old is no longer
+ *  actionable. Bounding the two history scans below to this window is what
+ *  keeps the dashboard inside the statement timeout. */
+const OUTCOME_HISTORY_DAYS = 90
 
 export default function Dashboard() {
   const { profile, role } = useAuth()
@@ -45,17 +36,47 @@ export default function Dashboard() {
   const requestId = useRef(0)
   const [loadedScope, setLoadedScope] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     if (centresLoading || centresError || (!selectedCentreId && !isAllCentres)) return
     const requestedScope = JSON.stringify([today, activeBrand, selectedCentreId, isAllCentres, centresLoading, centresError])
     const request = ++requestId.current
     const isCurrent = () => request === requestId.current && activeScope.current === requestedScope
+    if (!force) {
+      const cached = getDashboardData(requestedScope)
+      if (cached) {
+        setError(null)
+        setData(cached)
+        setLoadedScope(requestedScope)
+        setLoading(false)
+        return
+      }
+      const pending = getInflightDashboardData(requestedScope)
+      if (pending) {
+        setLoading(true)
+        setError(null)
+        try {
+          const data = await pending
+          if (isCurrent() && data) {
+            setData(data)
+            setLoadedScope(requestedScope)
+          }
+        } catch {
+          // The in-flight load reports its own failure; nothing more to do.
+        } finally {
+          if (isCurrent()) setLoading(false)
+        }
+        return
+      }
+    }
     setLoading(true)
     setError(null)
-    const lookbackStart = addDays(today, -14)
-    const yesterday = addDays(today, -1)
+    // The fetch itself, returning the payload — or null when a newer load
+    // superseded it. Errors throw so the caller can show the retry panel.
+    const fetchData = async (): Promise<DashboardData | null> => {
+      const lookbackStart = addDays(today, -14)
+      const yesterday = addDays(today, -1)
+      const outcomeHistoryStart = addDays(today, -OUTCOME_HISTORY_DAYS)
 
-    try {
       // First resolve the current brand/centre's students. The views and
       // student-owned tables below do not all expose a centre_id column.
       let studentsQuery = supabase.from('students').select('*, student_schedules(day_of_week,start_time,active)').eq('brand', activeBrand).order('full_name')
@@ -65,42 +86,51 @@ export default function Dashboard() {
         requestsQuery = requestsQuery.eq('centre_id', selectedCentreId)
       }
       const [studentsRes, requestsRes] = await Promise.all([studentsQuery, requestsQuery])
-      if (!isCurrent()) return
+      if (!isCurrent()) return null
       if (studentsRes.error || requestsRes.error) throw studentsRes.error ?? requestsRes.error
       const students = (studentsRes.data ?? []) as Student[]
       const ids = students.map((student) => student.id)
       const empty = { data: [], error: null, count: 0 }
-      let attendanceQuery = supabase.from('attendance').select('*').in('student_id', ids).eq('date', today)
-      let sessionsQuery = supabase.from('attended_sessions').select('student_id,outcome,actual_lesson_id,project_id').in('student_id', ids).eq('date', today)
-      if (selectedCentreId) {
-        attendanceQuery = attendanceQuery.eq('centre_id', selectedCentreId)
-        sessionsQuery = sessionsQuery.eq('centre_id', selectedCentreId)
+      // Build each read fresh per batch: the query builder mutates, so a
+      // query built once cannot be reused across batches.
+      const attendanceFor = (batch: string[]) => {
+        const query = supabase.from('attendance').select('*').in('student_id', batch).eq('date', today)
+        return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
+      }
+      const sessionsFor = (batch: string[]) => {
+        const query = supabase.from('attended_sessions').select('student_id,outcome,actual_lesson_id,project_id').in('student_id', batch).eq('date', today)
+        return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
       }
       // Never fall back to an unfiltered query for an empty centre.
       const [attendanceRes, lessonsRes, progressRes, actionRes, feedbackRes, recentAttRes, sessionsRes, presentRes, outcomesRes] = ids.length ? await Promise.all([
-        attendanceQuery,
-        supabase.from('lesson_records').select('*, profiles(name), levels(name)').in('student_id', ids).eq('status', 'completed').order('created_at', { ascending: false }).limit(8),
-        supabase.from('student_progress').select('*').in('student_id', ids),
-        supabase.from('students_requiring_assessment_action').select('*').in('student_id', ids),
-        supabase.from('feedback_sheets').select('id', { count: 'exact', head: true }).in('student_id', ids).neq('status', 'given'),
-        supabase.from('attendance').select('student_id,date').in('student_id', ids).gte('date', lookbackStart).lte('date', yesterday),
-        sessionsQuery,
-        fetchAllRows<{ student_id: string; date: string; centre_id: string }>(() => {
-          const query = supabase.from('attendance').select('student_id,date,centre_id').in('student_id', ids)
-            .in('status', ['Arrived', 'Completed']).lte('date', today).order('id')
+        queryInBatches(ids, attendanceFor),
+        queryInBatches(ids, (batch) => supabase.from('lesson_records').select('*, profiles(name), levels(name)').in('student_id', batch).eq('status', 'completed').order('created_at', { ascending: false }).limit(8)),
+        queryInBatches(ids, (batch) => supabase.from('student_progress').select('*').in('student_id', batch)),
+        queryInBatches(ids, (batch) => supabase.from('students_requiring_assessment_action').select('*').in('student_id', batch)),
+        queryInBatches(ids, (batch) => supabase.from('feedback_sheets').select('id', { count: 'exact', head: true }).in('student_id', batch).neq('status', 'given')),
+        queryInBatches(ids, (batch) => supabase.from('attendance').select('student_id,date').in('student_id', batch).gte('date', lookbackStart).lte('date', yesterday)),
+        queryInBatches(ids, sessionsFor),
+        queryInBatches(ids, (batch) => fetchAllRows<{ student_id: string; date: string; centre_id: string }>(() => {
+          const query = supabase.from('attendance').select('student_id,date,centre_id').in('student_id', batch)
+            .in('status', ['Arrived', 'Completed']).gte('date', outcomeHistoryStart).lte('date', today).order('id')
           return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
-        }),
-        fetchAllRows<{ student_id: string; date: string; centre_id: string }>(() => {
-          const query = supabase.from('attended_sessions').select('student_id,date,centre_id').in('student_id', ids)
-            .not('outcome', 'is', null).lte('date', today).order('id')
+        })),
+        queryInBatches(ids, (batch) => fetchAllRows<{ student_id: string; date: string; centre_id: string }>(() => {
+          const query = supabase.from('attended_sessions').select('student_id,date,centre_id').in('student_id', batch)
+            .not('outcome', 'is', null).gte('date', outcomeHistoryStart).lte('date', today).order('id')
           return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
-        }),
+        })),
       ]) : [empty, empty, empty, empty, empty, empty, empty, empty, empty]
-      if (!isCurrent()) return
+      if (!isCurrent()) return null
       const queryError = attendanceRes.error ?? lessonsRes.error ?? progressRes.error ?? actionRes.error ?? feedbackRes.error ?? recentAttRes.error ?? sessionsRes.error ?? presentRes.error ?? outcomesRes.error
       if (queryError) throw queryError
       const progressMap = new Map(((progressRes.data ?? []) as StudentProgress[]).map((p) => [p.student_id, p]))
-      const withProgress: UpcomingStudent[] = students.map((s) => ({ ...s, progress: progressMap.get(s.id) ?? null }))
+      const withProgress: DashboardData['expected'] = students.map((s) => ({ ...s, progress: progressMap.get(s.id) ?? null }))
+      // Each batch returns its own top 8, so the global top 8 is the
+      // re-sorted union of the per-batch top 8s.
+      const recentLessons = ((lessonsRes.data ?? []) as LessonRecord[])
+        .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+        .slice(0, 8)
       const sessionKey = (row: { centre_id: string; student_id: string; date: string }) =>
         [row.centre_id, row.student_id, row.date].join('/')
       const recorded = new Set(outcomesRes.data?.map(sessionKey))
@@ -111,11 +141,11 @@ export default function Dashboard() {
           ? [{ date: row.date, student, reason: 'Lesson outcome missing' }]
           : []
       })
-      setData({
+      return {
         expected: withProgress.filter((s) => s.active && (isExpectedOnDate(s, today) || attendanceRes.data?.some((a) => a.student_id === s.id) || sessionsRes.data?.some((session) => session.student_id === s.id))),
         attendance: (attendanceRes.data ?? []) as Attendance[],
         sessionsToday: (sessionsRes.data ?? []) as DashboardData['sessionsToday'],
-        recentLessons: (lessonsRes.data ?? []) as LessonRecord[],
+        recentLessons,
         totals: { total: students.length, active: students.filter((s) => s.active).length },
         needsAction: (actionRes.data ?? []) as StudentRequiringAction[],
         feedbackOutstanding: feedbackRes.count ?? 0,
@@ -126,13 +156,25 @@ export default function Dashboard() {
           ...findUnmarkedSessions(students, (recentAttRes.data ?? []) as Attendance[], lookbackStart, yesterday)
             .map(row => ({ ...row, reason: 'Attendance missing' })),
         ].sort((a, b) => b.date.localeCompare(a.date) || a.student.full_name.localeCompare(b.student.full_name)),
-      })
+      }
+    }
+    const run = (async (): Promise<DashboardData | null> => {
+      const data = await fetchData()
+      if (data) setDashboardData(requestedScope, data)
+      return data
+    })()
+    setInflightDashboardData(requestedScope, run)
+    try {
+      const data = await run
+      if (!isCurrent() || !data) return
+      setData(data)
       setLoadedScope(requestedScope)
     } catch (failure) {
       if (!isCurrent()) return
       setError(failure && typeof failure === 'object' && 'message' in failure ? String(failure.message) : 'Unable to load dashboard')
       setLoadedScope(requestedScope)
     } finally {
+      clearInflightDashboardData(requestedScope)
       if (isCurrent()) setLoading(false)
     }
   }, [today, activeBrand, selectedCentreId, isAllCentres, centresLoading, centresError])
@@ -146,7 +188,7 @@ export default function Dashboard() {
   if (centresError) return <ErrorPanel message={centresError} onRetry={() => void refreshCentres()} />
   if (!selectedCentreId && !isAllCentres) return <EmptyState title="No working centre available" hint="Please contact an administrator to check your centre assignment." />
   if (loading || loadedScope !== scope) return <LoadingPanel label="Loading dashboard…" />
-  if (error) return <ErrorPanel message={error} onRetry={() => void load()} />
+  if (error) return <ErrorPanel message={error} onRetry={() => void load(true)} />
   if (!data) return null
 
   const attByStatus = (status: Attendance['status']) => data.attendance.filter((a) => a.status === status).length
@@ -286,7 +328,7 @@ export default function Dashboard() {
           <span className={`badge ${data.unmarked.length > 0 ? 'badge-assess' : ''}`}>{data.unmarked.length}</span>
         </div>
         <p className="text-xs text-slate-600 mb-3">
-          Missing attendance marks appear for 14 days. Attended sessions stay here until a lesson outcome is recorded.
+          Missing attendance marks appear for 14 days. Attended sessions from the last 90 days stay here until a lesson outcome is recorded.
         </p>
         {data.unmarked.length === 0 ? (
           <EmptyState title="No outstanding register entries" />

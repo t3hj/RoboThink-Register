@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
-import { fetchAllRows } from '../lib/pagination'
+import { fetchAllRows, queryInBatches } from '../lib/pagination'
+import { invalidateDashboardCache } from '../lib/dashboardCache'
 import { PageHeader, LoadingPanel, ErrorPanel, EmptyState, SubscriptionBadge } from '../components/ui'
 import LessonsToday from '../components/LessonsToday'
 import { isRemediationDue } from '../lib/assessment'
@@ -187,40 +188,42 @@ export default function Register() {
 
       if (ids.length) {
         const [progRes, planRes, feedbackRes, sessionsRes, recentRes, lessonRecordsRes, overridesRes, projectsRes] = await Promise.all([
-          fetchAllRows(() => supabase.from('student_progress').select('*').in('student_id', ids).order('student_id')),
-          fetchAllRows(() => supabase
+          queryInBatches(ids, (batch) => fetchAllRows(() => supabase.from('student_progress').select('*').in('student_id', batch).order('student_id'))),
+          queryInBatches(ids, (batch) => fetchAllRows(() => supabase
             .from('remediation_plans')
             .select('*, assessment:assessments!remediation_plans_assessment_id_fkey(notes)')
-            .in('student_id', ids)
-            .in('status', ['required', 'in_progress', 'ready_for_reassessment', 'intervention_required']).order('id')),
+            .in('student_id', batch)
+            .in('status', ['required', 'in_progress', 'ready_for_reassessment', 'intervention_required']).order('id'))),
           // Outstanding feedback, by student_id only — deliberately NOT
           // filtered by date/schedule, so it follows the student to
           // whatever session they next appear at (normal day, catch-up, or
           // any other day).
-          fetchAllRows(() => supabase.from('feedback_sheets').select('*').in('student_id', ids).neq('status', 'given').order('id')),
+          queryInBatches(ids, (batch) => fetchAllRows(() => supabase.from('feedback_sheets').select('*').in('student_id', batch).neq('status', 'given').order('id'))),
           // Existing sessions for THIS date — loading/reloading the
           // register must reflect what's already saved, never create new
           // ones just by opening the page.
-          fetchAllRows(() => supabase.from('attended_sessions').select('*, assessment_records:assessments(result)').eq('date', forDate).in('student_id', ids).order('id')),
+          queryInBatches(ids, (batch) => fetchAllRows(() => supabase.from('attended_sessions').select('*, assessment_records:assessments(result)').eq('date', forDate).in('student_id', batch).order('id'))),
           // All sessions, across all dates, are the per-occurrence progression
           // ledger. The selected Register date must never limit lesson history.
-          fetchAllRows(() => supabase
+          // Only the columns the progression derivation reads — the history
+          // stays full, the payload gets smaller.
+          queryInBatches(ids, (batch) => fetchAllRows(() => supabase
             .from('attended_sessions')
-            .select('*')
-            .in('student_id', ids)
+            .select('id,student_id,date,session_number,actual_lesson_id,outcome,lesson_record_id,created_at,left_aside,left_aside_identifier')
+            .in('student_id', batch)
             .order('date', { ascending: false })
-            .order('session_number', { ascending: false }).order('id')),
+            .order('session_number', { ascending: false }).order('id'))),
           // lesson_records is unique per student/level/lesson, not an attempt
           // ledger. Load both statuses for legacy SQL-backfilled attempts which
           // have no corresponding attended_sessions row.
-          fetchAllRows(() => supabase.from('lesson_records').select('*').in('student_id', ids).order('id')),
+          queryInBatches(ids, (batch) => fetchAllRows(() => supabase.from('lesson_records').select('id,student_id,level_id,lesson_number,date,status,created_at').in('student_id', batch).order('id'))),
           // Explicit staff progression changes are history checkpoints.
-          fetchAllRows(() => supabase
+          queryInBatches(ids, (batch) => fetchAllRows(() => supabase
             .from('progress_overrides')
             .select('student_id,new_level_id,new_lesson,created_at')
-            .in('student_id', ids)
-            .order('created_at', { ascending: false }).order('id')),
-          fetchAllRows(() => supabase.from('student_project_durations').select('*').in('student_id', ids).order('start_date', { ascending: false }).order('id')),
+            .in('student_id', batch)
+            .order('created_at', { ascending: false }).order('id'))),
+          queryInBatches(ids, (batch) => fetchAllRows(() => supabase.from('student_project_durations').select('*').in('student_id', batch).order('start_date', { ascending: false }).order('id'))),
         ])
         if (!isCurrent()) return
         const rosterError = progRes.error ?? planRes.error ?? feedbackRes.error ?? sessionsRes.error ?? recentRes.error ?? lessonRecordsRes.error ?? overridesRes.error ?? projectsRes.error
@@ -293,6 +296,13 @@ export default function Register() {
       setLoading(false)
     }
   }, [selectedCentreId])
+
+  // Every save on this page changes what the dashboard shows, so drop its
+  // cached payload at the same time as reloading this roster.
+  const handleRosterChanged = useCallback(() => {
+    invalidateDashboardCache()
+    void loadRoster(date)
+  }, [date, loadRoster])
 
   useEffect(() => {
     void loadRoster(date)
@@ -545,7 +555,7 @@ export default function Register() {
                   feedbackId={s.feedback!.id}
                   status={s.feedback!.status}
                   studentName={s.full_name}
-                  onChanged={() => void loadRoster(date)}
+                  onChanged={handleRosterChanged}
                   variant="full"
                 />
               </li>
@@ -643,7 +653,7 @@ export default function Register() {
                         feedbackBySessionId={sessionFeedbackMap}
                         expectedLesson={expected}
                         previouslyCompleted={previouslyCompletedByStudent.get(s.id) ?? new Map()}
-                        onChanged={() => void loadRoster(date)}
+                        onChanged={handleRosterChanged}
                       />
 
                       {(s.plan || s.pending_assessment_point_id != null || (s.progress && s.progress.current_kind !== 'normal' && s.progress.current_kind !== 'complete')) && (
@@ -654,7 +664,7 @@ export default function Register() {
                           plan={s.plan}
                           date={date}
                           attended={s.attendance?.status === 'Arrived' || s.attendance?.status === 'Completed'}
-                          onDone={() => void loadRoster(date)}
+                          onDone={handleRosterChanged}
                         />
                       )}
                     </div>
@@ -673,7 +683,7 @@ export default function Register() {
           excludeIds={new Set(roster.map((r) => r.id))}
           onAdded={() => {
             setShowAdd(false)
-            void loadRoster(date)
+            handleRosterChanged()
           }}
           onClose={() => setShowAdd(false)}
         />
@@ -688,7 +698,7 @@ export default function Register() {
           onDone={() => {
             setBulkModal(null)
             setSelected(new Set())
-            void loadRoster(date)
+            handleRosterChanged()
           }}
           onClose={() => setBulkModal(null)}
         />
@@ -704,7 +714,7 @@ export default function Register() {
           onDone={() => {
             setBulkModal(null)
             setSelected(new Set())
-            void loadRoster(date)
+            handleRosterChanged()
           }}
           onClose={() => setBulkModal(null)}
         />
@@ -716,7 +726,7 @@ export default function Register() {
           onDone={() => {
             setBulkModal(null)
             setSelected(new Set())
-            void loadRoster(date)
+            handleRosterChanged()
           }}
           onClose={() => setBulkModal(null)}
         />
