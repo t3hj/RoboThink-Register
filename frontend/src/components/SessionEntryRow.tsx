@@ -438,8 +438,12 @@ export default function SessionEntryRow({
         <details className="group rounded-lg border border-slate-200" open={detailsOpen} onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
           <summary className="flex flex-wrap cursor-pointer list-none items-center gap-2 p-2.5 text-sm [&::-webkit-details-marker]:hidden">
             <span className="min-w-0 flex-1 font-medium">Session details<span className="sr-only"> for {student.full_name}</span></span>
-            <span className={`badge ${draft || sessionsToday.length === 0 ? 'badge-assess' : ''}`}>
-              {pendingSave ? 'Recorded · update pending' : draft ? 'Unsaved changes' : sessionsToday.length > 0 ? `${sessionsToday.length} recorded${sessionsToday.at(-1)?.outcome === 'not_finished' ? ' · not finished' : ''}` : hasRecordedSession ? 'Recorded · refreshing' : 'Needs recording'}
+            {/* A Creative Week session needs no session details: the
+                attendance mark is the whole record, so it reads as recorded
+                instead of "Needs recording" — and without the amber warning
+                style. A linked lesson still shows its recorded count. */}
+            <span className={`badge ${draft || (sessionsToday.length === 0 && !isCreativeWeek) ? 'badge-assess' : ''}`}>
+              {pendingSave ? 'Recorded · update pending' : draft ? 'Unsaved changes' : sessionsToday.length > 0 ? `${sessionsToday.length} recorded${sessionsToday.at(-1)?.outcome === 'not_finished' ? ' · not finished' : ''}` : hasRecordedSession ? 'Recorded · refreshing' : isCreativeWeek ? 'Creative Week' : 'Needs recording'}
             </span>
             <span className="text-slate-600 group-open:rotate-180" aria-hidden>⌄</span>
           </summary>
