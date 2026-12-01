@@ -9,6 +9,7 @@ import CollapsiblePanel from '../components/CollapsiblePanel'
 import { fetchAllRows, queryInBatches } from '../lib/pagination'
 import { clearInflightDashboardData, getDashboardData, getInflightDashboardData, setDashboardData, setInflightDashboardData, type DashboardData } from '../lib/dashboardCache'
 import { loadMissingOutcomes, computeMissingOutcomes, type MissingOutcomeRow } from '../lib/missingOutcomes'
+import { loadDashboardRpc } from '../lib/dashboardRpc'
 import { creativeWeekSetupReminder } from '../lib/creativeWeek'
 import { loadCreativeWeeks } from '../lib/creativeWeekData'
 import { attendanceState } from '../lib/attendedSessionsUi'
@@ -26,6 +27,64 @@ import type { Attendance, CreativeWeek, Student, LessonRecord, StudentProgress, 
  * scans to this window is what keeps the dashboard inside the statement
  * timeout before the RPC exists. */
 const OUTCOME_HISTORY_DAYS = 90
+
+/** The pieces the dashboard needs, whichever way they were loaded — one
+ * RPC call or the batched reads. */
+interface RawDashboardLoad {
+  students: Student[]
+  pendingRequests: number
+  attendance: Attendance[]
+  lessons: LessonRecord[]
+  progress: StudentProgress[]
+  needsAction: StudentRequiringAction[]
+  feedbackOutstanding: number
+  recentAttendance: Pick<Attendance, 'student_id' | 'date'>[]
+  sessionsToday: DashboardData['sessionsToday']
+  missingOutcomes: MissingOutcomeRow[]
+  missingOutcomesFullHistory: boolean
+}
+
+/** Turn the loaded pieces into the dashboard payload. Shared by the RPC
+ * and batched paths so both render exactly the same dashboard. */
+function assembleDashboardData(
+  raw: RawDashboardLoad,
+  today: string,
+  lookbackStart: string,
+  yesterday: string,
+): DashboardData {
+  const progressMap = new Map(raw.progress.map((p) => [p.student_id, p]))
+  const withProgress: DashboardData['expected'] = raw.students.map((s) => ({ ...s, progress: progressMap.get(s.id) ?? null }))
+  // The batched reads return each batch's own top 8, so the global top 8
+  // is the re-sorted union of the per-batch top 8s. The RPC already
+  // returns the global top 8; the sort and slice are a no-op for it.
+  const recentLessons = [...raw.lessons]
+    .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+    .slice(0, 8)
+  // The RPC and the fallback scans both return only rows with no
+  // recorded outcome, so this just joins them to the student list.
+  const byId = new Map(raw.students.map(student => [student.id, student]))
+  const missingOutcomes = raw.missingOutcomes.flatMap(row => {
+    const student = byId.get(row.student_id)
+    return student ? [{ date: row.date, student, reason: 'Lesson outcome missing' }] : []
+  })
+  return {
+    expected: withProgress.filter((s) => s.active && (isExpectedOnDate(s, today) || raw.attendance.some((a) => a.student_id === s.id) || raw.sessionsToday.some((session) => session.student_id === s.id))),
+    attendance: raw.attendance,
+    sessionsToday: raw.sessionsToday,
+    recentLessons,
+    totals: { total: raw.students.length, active: raw.students.filter((s) => s.active).length },
+    needsAction: raw.needsAction,
+    feedbackOutstanding: raw.feedbackOutstanding,
+    pendingRequests: raw.pendingRequests,
+    needsLesson: raw.students.filter((s) => s.active && !s.current_lesson_id).length,
+    missingOutcomesFullHistory: raw.missingOutcomesFullHistory,
+    unmarked: [
+      ...missingOutcomes,
+      ...findUnmarkedSessions(raw.students, raw.recentAttendance as Attendance[], lookbackStart, yesterday)
+        .map(row => ({ ...row, reason: 'Attendance missing' })),
+    ].sort((a, b) => b.date.localeCompare(a.date) || a.student.full_name.localeCompare(b.student.full_name)),
+  }
+}
 
 export default function Dashboard() {
   const { profile, role } = useAuth()
@@ -114,6 +173,29 @@ export default function Dashboard() {
       const yesterday = addDays(today, -1)
       const outcomeHistoryStart = addDays(today, -OUTCOME_HISTORY_DAYS)
 
+      // One call for the whole dashboard when the database has it. Until
+      // the get_dashboard_data migration is applied, PostgREST reports the
+      // function missing and the batched reads below run instead — the same
+      // fallback the missing-outcomes RPC uses.
+      const rpc = await loadDashboardRpc(selectedCentreId, activeBrand, today)
+      if (rpc.error) throw rpc.error
+      if (!isCurrent()) return null
+      if (rpc.payload) {
+        return assembleDashboardData({
+          students: rpc.payload.students,
+          pendingRequests: rpc.payload.pending_requests,
+          attendance: rpc.payload.attendance,
+          lessons: rpc.payload.recent_lessons,
+          progress: rpc.payload.progress,
+          needsAction: rpc.payload.needs_action,
+          feedbackOutstanding: rpc.payload.feedback_outstanding,
+          recentAttendance: rpc.payload.recent_attendance,
+          sessionsToday: rpc.payload.sessions_today,
+          missingOutcomes: rpc.payload.missing_outcomes,
+          missingOutcomesFullHistory: true,
+        }, today, lookbackStart, yesterday)
+      }
+
       // First resolve the current brand/centre's students. The views and
       // student-owned tables below do not all expose a centre_id column.
       let studentsQuery = supabase.from('students').select('*, student_schedules(day_of_week,start_time,active)').eq('brand', activeBrand).order('full_name')
@@ -176,37 +258,19 @@ export default function Dashboard() {
       if (!isCurrent()) return null
       const queryError = attendanceRes.error ?? lessonsRes.error ?? progressRes.error ?? actionRes.error ?? feedbackRes.error ?? recentAttRes.error ?? sessionsRes.error
       if (queryError) throw queryError
-      const progressMap = new Map(((progressRes.data ?? []) as StudentProgress[]).map((p) => [p.student_id, p]))
-      const withProgress: DashboardData['expected'] = students.map((s) => ({ ...s, progress: progressMap.get(s.id) ?? null }))
-      // Each batch returns its own top 8, so the global top 8 is the
-      // re-sorted union of the per-batch top 8s.
-      const recentLessons = ((lessonsRes.data ?? []) as LessonRecord[])
-        .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
-        .slice(0, 8)
-      // The RPC and the fallback scans both return only rows with no
-      // recorded outcome, so this just joins them to the student list.
-      const byId = new Map(students.map(student => [student.id, student]))
-      const missingOutcomes = (missingRes.data ?? []).flatMap(row => {
-        const student = byId.get(row.student_id)
-        return student ? [{ date: row.date, student, reason: 'Lesson outcome missing' }] : []
-      })
-      return {
-        expected: withProgress.filter((s) => s.active && (isExpectedOnDate(s, today) || attendanceRes.data?.some((a) => a.student_id === s.id) || sessionsRes.data?.some((session) => session.student_id === s.id))),
+      return assembleDashboardData({
+        students,
+        pendingRequests: requestsRes.count ?? 0,
         attendance: (attendanceRes.data ?? []) as Attendance[],
-        sessionsToday: (sessionsRes.data ?? []) as DashboardData['sessionsToday'],
-        recentLessons,
-        totals: { total: students.length, active: students.filter((s) => s.active).length },
+        lessons: (lessonsRes.data ?? []) as LessonRecord[],
+        progress: (progressRes.data ?? []) as StudentProgress[],
         needsAction: (actionRes.data ?? []) as StudentRequiringAction[],
         feedbackOutstanding: feedbackRes.count ?? 0,
-        pendingRequests: requestsRes.count ?? 0,
-        needsLesson: students.filter((s) => s.active && !s.current_lesson_id).length,
+        recentAttendance: (recentAttRes.data ?? []) as Pick<Attendance, 'student_id' | 'date'>[],
+        sessionsToday: (sessionsRes.data ?? []) as DashboardData['sessionsToday'],
+        missingOutcomes: missingRes.data ?? [],
         missingOutcomesFullHistory: missingRes.fullHistory,
-        unmarked: [
-          ...missingOutcomes,
-          ...findUnmarkedSessions(students, (recentAttRes.data ?? []) as Attendance[], lookbackStart, yesterday)
-            .map(row => ({ ...row, reason: 'Attendance missing' })),
-        ].sort((a, b) => b.date.localeCompare(a.date) || a.student.full_name.localeCompare(b.student.full_name)),
-      }
+      }, today, lookbackStart, yesterday)
     }
     const run = (async (): Promise<DashboardData | null> => {
       const data = await fetchData()
