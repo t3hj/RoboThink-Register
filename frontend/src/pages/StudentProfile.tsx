@@ -363,7 +363,6 @@ export default function StudentProfile() {
   const absent = attendanceStats.outstandingAbsences
   const needsAction = plan || student.pending_assessment_point_id || (progress && progress.current_kind !== 'normal' && progress.current_kind !== 'complete')
   const levelComplete = isLevelComplete(progress)
-  const nextPastEnd = progress?.next_lesson_number != null && progress.total_lessons != null && progress.next_lesson_number > progress.total_lessons
   const remediationTitles = new Map(historySessions.map((session) => [session.id, session.remediation_title]))
   const assessmentBySession = new Map(assessments.map((assessment) => [assessment.attended_session_id, assessment]))
   const linkedRecordIds = new Set(historySessions.map((session) => session.lesson_record_id))
@@ -426,13 +425,11 @@ export default function StudentProfile() {
           <div>
             <div className="text-xs uppercase tracking-wide text-slate-600 mb-1">Next lesson</div>
             <div className="text-xl font-semibold text-slate-600">
-              {levelComplete || nextPastEnd
-                ? '—'
-                : progress?.next_lesson_number != null
-                  ? `${levelLabel({ name: progress.level_name ?? '' })} — Lesson ${progress.next_lesson_number}`
-                  : '—'}
+              {progress?.next_lesson_number != null
+                ? `${levelLabel({ name: progress.level_name ?? '' })} — Lesson ${progress.next_lesson_number}`
+                : '—'}
             </div>
-            {(!levelComplete && !nextPastEnd && progress?.next_lesson_title) && <div className="text-sm text-slate-600 mt-0.5">{progress.next_lesson_title}</div>}
+            {progress?.next_lesson_title && <div className="text-sm text-slate-600 mt-0.5">{progress.next_lesson_title}</div>}
           </div>
         </div>
         {(role === 'admin' || role === 'instructor') && (
