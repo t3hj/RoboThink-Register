@@ -9,6 +9,8 @@ This public repository contains application code, schema patterns and synthetic
 development data only. It must not contain RoboThink's curriculum content or
 real student, parent or staff records.
 
+Live app: https://robothink-register.vercel.app/ (staff login required)
+
 ## Overview
 
 The system helps instructors answer three operational questions:
