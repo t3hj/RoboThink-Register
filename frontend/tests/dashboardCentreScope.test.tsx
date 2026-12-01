@@ -102,7 +102,9 @@ describe('dashboard working-centre scope', () => {
     expect(JSON.stringify(renderer.toJSON())).not.toContain('Student B')
     expect(JSON.stringify(renderer.toJSON())).not.toContain('Student C')
     expect(backend.calls.find((call) => call.table === 'students')!.filters).toContainEqual({ method: 'eq', column: 'centre_id', value: 'a' })
-    for (const call of backend.calls.filter((call) => !['students', 'student_requests'].includes(call.table))) expect(call.filters).toContainEqual({ method: 'in', column: 'student_id', value: ['a'] })
+    // creative_weeks is a global read — weeks are defined once for all
+    // centres, not per student — so it carries no student_id filter.
+    for (const call of backend.calls.filter((call) => !['students', 'student_requests', 'creative_weeks'].includes(call.table))) expect(call.filters).toContainEqual({ method: 'in', column: 'student_id', value: ['a'] })
     expect(backend.calls.find((call) => call.table === 'student_requests')!.filters).toContainEqual({ method: 'eq', column: 'centre_id', value: 'a' })
   })
   it('refreshes all figures when the centre changes', async () => {
@@ -150,7 +152,8 @@ describe('dashboard working-centre scope', () => {
     await mount()
     expect(statistic('Expected today')).toBe(0)
     expect(statistic('Feedback outstanding')).toBe(0)
-    expect(backend.calls.every((call) => ['students', 'student_requests'].includes(call.table))).toBe(true)
+    // creative_weeks is the one allowed global read (see above).
+    expect(backend.calls.every((call) => ['students', 'student_requests', 'creative_weeks'].includes(call.table))).toBe(true)
   })
   it('waits for centre assignments before fetching figures', async () => {
     backend.loading = true

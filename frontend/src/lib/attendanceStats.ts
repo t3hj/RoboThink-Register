@@ -21,7 +21,13 @@ export type AttendanceKind = 'attended' | 'missed' | 'made_up' | 'extra' | 'extr
 export const MAKE_UP_DAYS_BEFORE = 7
 export const MAKE_UP_DAYS_AFTER = Infinity
 
-const isExtraSession = (r: AttendanceLike) => r.session_type === 'catch_up' || r.session_type === 'special' || r.catch_up === true
+/** A Creative Week session is a normal session, never an extra one — it
+ *  counts towards attendance exactly like a regular session. The check is
+ *  explicit here (rather than relying only on the database trigger keeping
+ *  catch_up false for it) so the rule holds even for rows read before the
+ *  migration's trigger change lands. */
+const isCreativeWeekSession = (r: AttendanceLike) => r.session_type === 'creative_week'
+const isExtraSession = (r: AttendanceLike) => !isCreativeWeekSession(r) && (r.session_type === 'catch_up' || r.session_type === 'special' || r.catch_up === true)
 const didAttend = (status: AttendanceStatus) => status === 'Arrived' || status === 'Completed'
 
 function daysBetween(a: string, b: string): number {

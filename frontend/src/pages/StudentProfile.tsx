@@ -30,6 +30,8 @@ import type {
   AssessmentPoint,
   AssessmentResult,
   Attendance,
+  CreativeWeek,
+  CreativeWeekNote,
   FeedbackSheet,
   Level,
   Lesson,
@@ -79,6 +81,8 @@ export default function StudentProfile() {
   const [lastOverride, setLastOverride] = useState<ProgressOverride | null>(null)
   const [levels, setLevels] = useState<Level[]>([])
   const [curriculumLessons, setCurriculumLessons] = useState<Lesson[]>([])
+  const [creativeWeeks, setCreativeWeeks] = useState<CreativeWeek[]>([])
+  const [creativeNotes, setCreativeNotes] = useState<CreativeWeekNote[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
@@ -99,7 +103,7 @@ export default function StudentProfile() {
     if (!id) return
     setLoading(true)
     setError(null)
-    const [sRes, pRes, planRes, lRes, rRes, aRes, pointRes, planHistoryRes, attRes, fRes, projectRes, ovRes, sessionsRes, curriculum] = await Promise.all([
+    const [sRes, pRes, planRes, lRes, rRes, aRes, pointRes, planHistoryRes, attRes, fRes, projectRes, ovRes, sessionsRes, cwRes, cwNotesRes, curriculum] = await Promise.all([
       supabase.from('students').select('*, levels(name), subscriptions(name), centres(name), student_schedules(day_of_week,start_time,active)').eq('id', id).maybeSingle(),
       supabase.from('student_progress').select('*').eq('student_id', id).maybeSingle(),
       supabase
@@ -151,9 +155,11 @@ export default function StudentProfile() {
         .eq('student_id', id)
         .order('date', { ascending: false })
         .order('session_number', { ascending: false }).order('id')),
+      supabase.from('creative_weeks').select('*').order('start_date', { ascending: false }),
+      supabase.from('creative_week_notes').select('*').eq('student_id', id).order('updated_at', { ascending: false }),
       loadCurriculum(),
     ])
-    if (sRes.error || pRes.error || lRes.error || rRes.error || aRes.error || pointRes.error || planHistoryRes.error || attRes.error || fRes.error || projectRes.error || sessionsRes.error) {
+    if (sRes.error || pRes.error || lRes.error || rRes.error || aRes.error || pointRes.error || planHistoryRes.error || attRes.error || fRes.error || projectRes.error || sessionsRes.error || cwRes.error || cwNotesRes.error) {
       setError(
         sRes.error?.message ??
           pRes.error?.message ??
@@ -166,6 +172,8 @@ export default function StudentProfile() {
           fRes.error?.message ??
           projectRes.error?.message ??
           sessionsRes.error?.message ??
+          cwRes.error?.message ??
+          cwNotesRes.error?.message ??
           'Unknown error',
       )
       setLoading(false)
@@ -188,6 +196,8 @@ export default function StudentProfile() {
     setAttendance((attRes.data ?? []) as Attendance[])
     setFeedback((fRes.data ?? []) as FeedbackSheet[])
     setProjects((projectRes.data ?? []) as StudentProject[])
+    setCreativeWeeks((cwRes.data ?? []) as CreativeWeek[])
+    setCreativeNotes((cwNotesRes.data ?? []) as CreativeWeekNote[])
     // Only treat it as "the reason the student is where they are" if nothing
     // has completed since (i.e. it set the lesson the student is still on).
     const override = (ovRes.data ?? null) as ProgressOverride | null
@@ -703,6 +713,7 @@ export default function StudentProfile() {
                           {a.sessionNumber != null && <span className="text-xs text-slate-600">Session {a.sessionNumber}</span>}
                           {(a.session_type === 'catch_up' || (a.catch_up && a.session_type !== 'special')) && <span className="badge">Catch-up</span>}
                           {a.session_type === 'special' && <span className="badge">Special session</span>}
+                          {a.session_type === 'creative_week' && <span className="badge">Creative Week</span>}
                           {a.kind === 'made_up' && <span className="badge bg-[color:var(--rt-green-tint)] text-emerald-800">Made up</span>}
                         </div>
                         <div className="flex items-center gap-2">
@@ -715,6 +726,25 @@ export default function StudentProfile() {
                 </div>
               ))}
             </>
+          )}
+
+          <h3 className="font-semibold mt-5 mb-3">Creative Week notes</h3>
+          {creativeNotes.length === 0 ? (
+            <p className="text-sm text-slate-600">No Creative Week notes yet. Notes are written on the Creative Week page — one per student per week, for parent meetings, assessments and the next Creative Week.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {creativeNotes.map((note) => {
+                const week = creativeWeeks.find((w) => w.id === note.creative_week_id)
+                return (
+                  <li key={note.id} className="py-2 text-sm">
+                    <div className="font-medium">
+                      {week ? `${week.theme} · ${formatShortDate(week.start_date)} – ${formatShortDate(week.end_date)}` : 'Creative Week'}
+                    </div>
+                    <p className="text-slate-700 mt-0.5 whitespace-pre-wrap">{note.note}</p>
+                  </li>
+                )
+              })}
+            </ul>
           )}
         </div>
       </div>

@@ -32,7 +32,11 @@ export function studentAttendance(attendance: Attendance[], sessions: Session[],
       continue
     }
     recorded.forEach((session, index) => {
-      const extra = index > 0 || mark?.session_type === 'catch_up' || mark?.session_type === 'special' || mark?.catch_up === true
+      // A Creative Week session is a normal session: it is never an extra
+      // one, even if the row still carries a stale catch_up flag from
+      // before the trigger change. Only a second recorded session the same
+      // day is extra for it, as for any other session.
+      const extra = index > 0 || (mark?.session_type !== 'creative_week' && (mark?.session_type === 'catch_up' || mark?.session_type === 'special' || mark?.catch_up === true))
       units.push({
         id: session.id,
         student_id: mark?.student_id ?? session.student_id ?? attendance[0]?.student_id,

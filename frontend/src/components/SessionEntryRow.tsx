@@ -18,7 +18,7 @@ import {
   validateLeftAside,
   type RegisterAttendanceState,
 } from '../lib/attendedSessionsUi'
-import type { AssessmentResult, Attendance, AttendedSession, FeedbackSheet, Lesson, Level, LeftAsideReason, RemediationPath, RemediationPlan, SessionOutcome, Student, StudentProject } from '../types'
+import type { AssessmentResult, Attendance, AttendedSession, CreativeWeek, FeedbackSheet, Lesson, Level, LeftAsideReason, RemediationPath, RemediationPlan, SessionOutcome, Student, StudentProject } from '../types'
 
 interface Props {
   student: Student
@@ -31,6 +31,10 @@ interface Props {
   projects: StudentProject[]
   plan: RemediationPlan | null
   feedbackBySessionId: Map<string, FeedbackSheet>
+  /** The Creative Week covering this date, if one is set up. Null on a
+   *  normal week — or when the brand is Creative IQ, which has no
+   *  Creative Week. */
+  creativeWeek?: CreativeWeek | null
   /** `undefined` keeps the stored lesson; `null` means recorded history is
    *  authoritative but no next lesson can be resolved. A lesson value is the
    *  history-derived default, including across a term boundary. */
@@ -81,6 +85,7 @@ export default function SessionEntryRow({
   feedbackBySessionId,
   expectedLesson,
   previouslyCompleted,
+  creativeWeek,
   onChanged,
 }: Props) {
   const { profile } = useAuth()
@@ -97,6 +102,7 @@ export default function SessionEntryRow({
   const [lessonScope, setLessonScope] = useState<'recommended' | 'nearby' | 'all'>('recommended')
 
   const state: RegisterAttendanceState = attendanceState(attendance?.status)
+  const isCreativeWeek = attendance?.session_type === 'creative_week'
   const lessonById = useMemo(() => new Map(lessons.map((l) => [l.id, l])), [lessons])
   // The same history-derived lesson shown in LessonsToday, with the stored
   // current lesson used only when progression has no applicable history.
@@ -110,9 +116,26 @@ export default function SessionEntryRow({
   )
   const defaultLessonId = recommendedLesson?.id ?? (expectedLesson === undefined ? lessonsInLevel[0]?.id ?? '' : '')
 
-  const showBlankFormAutomatically = !isRemediationDue(plan) && state === 'attended' && sessionsToday.length === 0 && !editingSessionId && !hasRecordedSession
+  const showBlankFormAutomatically = !isRemediationDue(plan) && state === 'attended' && sessionsToday.length === 0 && !editingSessionId && !hasRecordedSession && !isCreativeWeek
   const formOpen = draft != null || showBlankFormAutomatically
   const activeDraft: Draft | null = draft ?? (showBlankFormAutomatically ? blankDraft(defaultLessonId) : null)
+
+  /** Flip this session between a normal session and a Creative Week one.
+   *  The attendance upsert leaves every other column alone, so an existing
+   *  lesson record (the rare case where a build also completed a lesson)
+   *  is untouched. Works on an already-marked row, which is how Monday
+   *  30 November gets backfilled. */
+  async function toggleCreativeWeek() {
+    if (!profile || state !== 'attended') return
+    setActionError(null)
+    setBusy(true)
+    const ok = await upsertAttendance({
+      status: attendance?.status === 'Completed' ? 'Completed' : 'Arrived',
+      session_type: isCreativeWeek ? 'regular' : 'creative_week',
+    })
+    setBusy(false)
+    if (ok) onChanged()
+  }
 
   function startDraft() {
     setDetailsOpen(true)
@@ -398,6 +421,16 @@ export default function SessionEntryRow({
         >
           Absent
         </button>
+        {creativeWeek && state === 'attended' && (
+          <button
+            className={`text-sm px-3 py-2 rounded-lg font-medium ${isCreativeWeek ? 'btn-primary' : 'btn-ghost'}`}
+            disabled={busy || pendingSave != null}
+            aria-pressed={isCreativeWeek}
+            onClick={() => void toggleCreativeWeek()}
+          >
+            {isCreativeWeek ? '✓ Creative Week' : 'Creative Week'}
+          </button>
+        )}
         {state === 'not_entered' && <span className="text-xs text-slate-600">Not entered yet</span>}
       </div>
 
@@ -411,6 +444,32 @@ export default function SessionEntryRow({
             <span className="text-slate-600 group-open:rotate-180" aria-hidden>⌄</span>
           </summary>
           <div className="flex flex-col gap-3 border-t border-slate-100 p-2.5 sm:p-3">
+      {/* Creative Week: no lesson is recorded unless the build also
+          completed one — the next lesson stays put. The lesson form below
+          is the optional link for that rare case. */}
+      {creativeWeek && state === 'attended' && (
+        <div className="rounded-lg border border-[color:var(--rt-blue)] bg-[color:var(--rt-blue-tint)] p-2.5 text-sm">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="font-medium">Creative Week — {creativeWeek.theme}</span>
+            <button className="btn-ghost text-xs" disabled={busy || pendingSave != null} onClick={() => void toggleCreativeWeek()}>
+              {isCreativeWeek ? 'Remove Creative Week mark' : 'Mark as Creative Week'}
+            </button>
+          </div>
+          {isCreativeWeek ? (
+            <p className="text-slate-600 mt-1">
+              No lesson is recorded for this session, so {student.full_name}&rsquo;s next lesson stays put.
+              {sessionsToday.length === 0 && ' If this build also completed a lesson, record it below.'}
+            </p>
+          ) : (
+            <p className="text-slate-600 mt-1">Mark this session as Creative Week instead of a normal lesson. The next lesson stays put unless a build also completes one.</p>
+          )}
+          {isCreativeWeek && sessionsToday.length === 0 && !formOpen && (
+            <button className="btn-ghost text-sm self-start mt-2" disabled={busy} onClick={startDraft}>
+              This build also completed a lesson
+            </button>
+          )}
+        </div>
+      )}
       {/* Existing sessions for this date */}
       {sessionsToday.length > 0 && (
         <ul className="flex flex-col gap-2">

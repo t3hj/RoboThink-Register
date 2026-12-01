@@ -7,7 +7,7 @@ import { ToastProvider } from './components/Toast'
 import { LoadingPanel } from './components/ui'
 import AppNavigation from './components/AppNavigation'
 import Auth from './pages/Auth'
-import type { Role } from './types'
+import type { BrandId, Role } from './types'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Register = lazy(() => import('./pages/Register'))
@@ -17,6 +17,7 @@ const Curriculum = lazy(() => import('./pages/Curriculum'))
 const Reports = lazy(() => import('./pages/Reports'))
 const InstructorAnalytics = lazy(() => import('./pages/InstructorAnalytics'))
 const ManagementDashboard = lazy(() => import('./pages/ManagementDashboard'))
+const CreativeWeek = lazy(() => import('./pages/CreativeWeek'))
 const StaffManagement = lazy(() => import('./pages/StaffManagement'))
 const Help = lazy(() => import('./pages/Help'))
 const Requests = lazy(() => import('./pages/Requests'))
@@ -35,6 +36,7 @@ const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   '/curriculum': () => import('./pages/Curriculum'),
   '/reports': () => import('./pages/Reports'),
   '/analytics': () => import('./pages/InstructorAnalytics'),
+  '/creative-week': () => import('./pages/CreativeWeek'),
   '/management': () => import('./pages/ManagementDashboard'),
   '/staff': () => import('./pages/StaffManagement'),
   '/help': () => import('./pages/Help'),
@@ -44,7 +46,7 @@ const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
  *  separate, read-only area rather than the day-to-day operational pages —
  *  RLS enforces the read-only part server-side; this just keeps their UI
  *  clean and on-topic. */
-const NAV: { to: string; label: string; end?: boolean; roles: Role[] }[] = [
+const NAV: { to: string; label: string; end?: boolean; roles: Role[]; brands?: BrandId[] }[] = [
   { to: '/', label: 'Dashboard', end: true, roles: ['admin', 'instructor'] },
   { to: '/register', label: "Today's Register", roles: ['admin', 'instructor'] },
   { to: '/students', label: 'Students', roles: ['admin', 'instructor', 'management'] },
@@ -53,6 +55,7 @@ const NAV: { to: string; label: string; end?: boolean; roles: Role[] }[] = [
   { to: '/curriculum', label: 'Curriculum', roles: ['admin', 'instructor'] },
   { to: '/reports', label: 'Reports', roles: ['admin', 'instructor'] },
   { to: '/analytics', label: 'Analytics', roles: ['admin', 'instructor'] },
+  { to: '/creative-week', label: 'Creative Week', roles: ['admin', 'instructor'], brands: ['robothink'] },
   { to: '/management', label: 'Management dashboard', roles: ['admin', 'management'] },
   { to: '/staff', label: 'Staff', roles: ['admin'] },
   { to: '/help', label: 'Help & guides', roles: ['admin', 'instructor', 'management'] },
@@ -75,7 +78,7 @@ function RoleRoute({ roles, children }: { roles: Role[]; children: React.ReactNo
 function Layout() {
   const { role } = useAuth()
   const { activeBrand } = useBrand()
-  const items = NAV.filter((item) => !role || item.roles.includes(role))
+  const items = NAV.filter((item) => (!role || item.roles.includes(role)) && (!item.brands || item.brands.includes(activeBrand)))
   return (
     <div data-brand={activeBrand} className="min-h-screen bg-[color:var(--rt-paper)] text-[color:var(--rt-ink)]">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 btn-primary">
@@ -98,6 +101,7 @@ function Layout() {
             <Route path="/curriculum" element={<RoleRoute roles={['admin', 'instructor']}><Curriculum /></RoleRoute>} />
             <Route path="/reports" element={<RoleRoute roles={['admin', 'instructor']}><Reports /></RoleRoute>} />
             <Route path="/analytics" element={<RoleRoute roles={['admin', 'instructor']}><InstructorAnalytics /></RoleRoute>} />
+            <Route path="/creative-week" element={<RoleRoute roles={['admin', 'instructor']}><CreativeWeek /></RoleRoute>} />
             <Route path="/management" element={<RoleRoute roles={['admin', 'management']}><ManagementDashboard /></RoleRoute>} />
             <Route path="/staff" element={<RoleRoute roles={['admin']}><StaffManagement /></RoleRoute>} />
             <Route path="/dashboard" element={<Navigate to="/" replace />} />

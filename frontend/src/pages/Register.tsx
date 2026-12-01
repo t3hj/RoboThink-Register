@@ -24,6 +24,7 @@ import { closureName } from '../lib/ukHolidays'
 import { attendanceState, registerCompleteness, needsLeftAsideReminder } from '../lib/attendedSessionsUi'
 import { resolveFeedbackTarget } from '../lib/bulkActions'
 import { useCentres } from '../lib/centres'
+import { useBrand } from '../lib/brand'
 import {
   buildProgressionAttempts,
   completedLessonDates,
@@ -31,9 +32,12 @@ import {
   type ProgressionOverrideCheckpoint,
   type ProgressionAttempt,
 } from '../lib/expectedLesson'
+import { weekForDate } from '../lib/creativeWeek'
+import { loadCreativeWeeks } from '../lib/creativeWeekData'
 import type {
   Attendance,
   AttendedSession,
+  CreativeWeek,
   FeedbackSheet,
   Lesson,
   Level,
@@ -60,6 +64,7 @@ interface RosterEntry extends Student {
 
 export default function Register() {
   const { selectedCentreId, selectedCentre, isAllCentres } = useCentres()
+  const { activeBrand } = useBrand()
   const [searchParams] = useSearchParams()
   const requestedDate = searchParams.get('date')
   // ?date=YYYY-MM-DD lets other pages (e.g. the dashboard's "unmarked
@@ -85,6 +90,22 @@ export default function Register() {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [bulkModal, setBulkModal] = useState<'attended' | 'absent' | 'lesson_outcome' | 'not_finished' | 'feedback' | null>(null)
+  // The Creative Week covering the selected date, if one is set up.
+  // Loaded once per brand — weeks are global, not per centre or date.
+  const [weeks, setWeeks] = useState<CreativeWeek[]>([])
+  useEffect(() => {
+    if (activeBrand !== 'robothink') {
+      setWeeks([])
+      return
+    }
+    let cancelled = false
+    void loadCreativeWeeks().then(({ weeks, error }) => {
+      if (cancelled || error) return
+      setWeeks(weeks)
+    })
+    return () => { cancelled = true }
+  }, [activeBrand])
+  const activeWeek = activeBrand === 'robothink' ? weekForDate(weeks, date) : null
 
   const refreshCurriculum = useCallback(async () => {
     setCurriculumLoading(true)
@@ -328,7 +349,9 @@ export default function Register() {
       if (search && !student.full_name.toLowerCase().includes(search)) return false
       const state = attendanceState(student.attendance?.status)
       return statusFilter === 'all' || state === statusFilter ||
-        (statusFilter === 'missing_details' && state === 'attended' && student.sessionsToday.length === 0)
+        // A Creative Week session needs no session details: the attendance
+        // mark is the whole record.
+        (statusFilter === 'missing_details' && state === 'attended' && student.attendance?.session_type !== 'creative_week' && student.sessionsToday.length === 0)
     })
   }, [roster, query, statusFilter])
   const visibleIds = useMemo(() => new Set(visibleRoster.map((student) => student.id)), [visibleRoster])
@@ -484,6 +507,14 @@ export default function Register() {
         </div>
       )}
 
+      {activeWeek && (
+        <p className="mb-4 rounded-lg bg-[color:var(--rt-blue-tint)] px-3 py-2 text-sm">
+          <span className="font-semibold">Creative Week — {activeWeek.theme}.</span> Mark sessions as Creative Week
+          instead of a normal lesson; the next lesson stays put unless a build also completes one.
+          {' '}<Link to="/creative-week" className="font-medium hover:underline">Voting &amp; notes →</Link>
+        </p>
+      )}
+
       {closureName(date) && (
         <p className="mb-4 rounded-lg bg-[color:var(--rt-yellow-tint)] px-3 py-2 text-sm">
           <span className="font-semibold">{closureName(date)}.</span> Centres are normally closed, so nobody is expected today.
@@ -622,6 +653,7 @@ export default function Register() {
                               <Link to={`/students/${s.id}`} className="hover:underline">{s.full_name}</Link>
                               {s.attendance?.session_type === 'catch_up' && <span className="badge">Catch-up</span>}
                               {s.attendance?.session_type === 'special' && <span className="badge">Special session</span>}
+                              {s.attendance?.session_type === 'creative_week' && <span className="badge">Creative Week</span>}
                               {!s.attendance && !isExpectedOnDate(s, date) && <span className="badge">Catch-up</span>}
                               {!expected && !s.current_lesson_id && !isRemediationDue(s.plan) && (
                                 <Link to={`/students/${s.id}`} className="badge badge-assess hover:underline">No lesson set · choose</Link>
@@ -653,6 +685,7 @@ export default function Register() {
                         feedbackBySessionId={sessionFeedbackMap}
                         expectedLesson={expected}
                         previouslyCompleted={previouslyCompletedByStudent.get(s.id) ?? new Map()}
+                        creativeWeek={activeWeek}
                         onChanged={handleRosterChanged}
                       />
 
@@ -681,6 +714,7 @@ export default function Register() {
           date={date}
           dayLabel={dayName(date)}
           excludeIds={new Set(roster.map((r) => r.id))}
+          creativeWeek={activeWeek}
           onAdded={() => {
             setShowAdd(false)
             handleRosterChanged()

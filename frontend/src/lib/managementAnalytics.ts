@@ -98,7 +98,8 @@ export function managementAnalytics(data: ManagementData, from: string, to: stri
   const catchUps: ManagementAttendanceRow[] = scoped.filter(
     (row) =>
       row.kind === 'extra' ||
-      (row.status !== 'Arrived' &&
+      (row.session_type !== 'creative_week' &&
+        row.status !== 'Arrived' &&
         row.status !== 'Completed' &&
         (row.catch_up || row.session_type === 'catch_up' || row.session_type === 'special')),
   )
@@ -108,6 +109,7 @@ export function managementAnalytics(data: ManagementData, from: string, to: stri
       mark.date <= today ||
       mark.date < from ||
       mark.date > to ||
+      mark.session_type === 'creative_week' ||
       !(mark.catch_up || mark.session_type === 'catch_up' || mark.session_type === 'special')
     )
       continue

@@ -171,6 +171,22 @@ describe('management attendance lists and totals', () => {
     expect(stats.outstanding).toHaveLength(1)
     expect(stats.catchUpsMissed).toBe(1)
   })
+  it('counts Creative Week sessions as normal attendance, never as catch-ups', () => {
+    const stats = calc(
+      base({
+        attendance: [
+          mark('2026-11-16', 'Completed', 'a', 'creative_week'),
+          mark('2026-11-17', 'Absent', 'a', 'creative_week'),
+          mark('2026-11-20', 'Not Arrived', 'a', 'creative_week'),
+        ],
+      }),
+    )
+    expect(stats.catchUpsAttended).toBe(0)
+    expect(stats.catchUpsBooked).toBe(0)
+    expect(stats.catchUpsMissed).toBe(0)
+    expect(stats.attended).toHaveLength(1)
+    expect(stats.percentage).toBe(50)
+  })
   it('keeps missing marks separate from absences and ignores today and centre closure dates', () => {
     const data = base({ students: [student(), student('b')], attendance: [mark('2026-11-16', 'Completed', 'b')] })
     const stats = calc(data)
