@@ -16,6 +16,9 @@ const backend = vi.hoisted(() => ({
   rpcMissing: true,
   rpcRows: [] as Row[],
   rpcFail: null as string | null,
+  dashboardRpcMissing: true,
+  dashboardRpcPayload: null as Row | null,
+  dashboardRpcFail: null as string | null,
 }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ role: 'admin', profile: { name: 'Test Staff' } }) }))
 vi.mock('../src/lib/brand', () => ({ useBrand: () => ({ activeBrand: backend.brand }) }))
@@ -24,6 +27,11 @@ vi.mock('../src/lib/dates', async (original) => ({ ...await original<typeof impo
 vi.mock('../src/lib/supabaseClient', () => ({ supabase: {
   rpc: (name: string, params: Record<string, unknown>) => {
     backend.rpcCalls.push({ name, params })
+    if (name === 'get_dashboard_data') {
+      if (backend.dashboardRpcFail) return Promise.resolve({ data: null, error: { code: '500', message: backend.dashboardRpcFail } })
+      if (backend.dashboardRpcMissing) return Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })
+      return Promise.resolve({ data: backend.dashboardRpcPayload, error: null })
+    }
     if (backend.rpcFail) return Promise.resolve({ data: null, error: { code: '500', message: backend.rpcFail } })
     if (backend.rpcMissing) return Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })
     return Promise.resolve({ data: backend.rpcRows, error: null })
@@ -77,6 +85,7 @@ beforeEach(() => {
   clearDashboardCache()
   backend.centreId = 'a'; backend.brand = 'robothink'; backend.isAllCentres = false; backend.loading = false; backend.calls = []; backend.delayedStudents = null; backend.failTable = null
   backend.rpcCalls = []; backend.rpcMissing = true; backend.rpcRows = []; backend.rpcFail = null
+  backend.dashboardRpcMissing = true; backend.dashboardRpcPayload = null; backend.dashboardRpcFail = null
   const students = ['a', 'b', 'c'].map((id) => ({ id, full_name: `Student ${id.toUpperCase()}`, centre_id: id, brand: id === 'c' ? 'creative_iq' : 'robothink', active: true, preferred_day: 'Thursday', preferred_time: '16:00', current_lesson_id: 'lesson', date_joined: '2026-10-01', student_schedules: [] }))
   backend.tables = {
     students,
@@ -286,7 +295,10 @@ it('falls back to the 90-day scans when the RPC has not been applied yet', async
   const registerLink = (date: string) => renderer.root.findByProps({ 'aria-labelledby': 'unmarked-heading' })
     .findAllByType('a').filter((link) => link.props.href === `/register?date=${date}`)
   await mount()
-  expect(backend.rpcCalls).toEqual([{ name: 'get_missing_outcomes', params: { p_centre_id: 'a', p_student_ids: ['a'], p_today: '2026-10-29' } }])
+  expect(backend.rpcCalls).toEqual([
+    { name: 'get_dashboard_data', params: { p_centre_id: 'a', p_brand: 'robothink', p_today: '2026-10-29' } },
+    { name: 'get_missing_outcomes', params: { p_centre_id: 'a', p_student_ids: ['a'], p_today: '2026-10-29' } },
+  ])
   expect(registerLink('2026-07-30')).toHaveLength(0)
   expect(registerLink('2026-07-31')).toHaveLength(1)
   expect(JSON.stringify(renderer.toJSON())).toContain('Attended sessions from the last 90 days stay here until a lesson outcome is recorded.')
@@ -298,7 +310,10 @@ it('uses the missing-outcomes RPC when it exists and restores the full history',
   const registerLink = (date: string) => renderer.root.findByProps({ 'aria-labelledby': 'unmarked-heading' })
     .findAllByType('a').filter((link) => link.props.href === `/register?date=${date}`)
   await mount()
-  expect(backend.rpcCalls).toEqual([{ name: 'get_missing_outcomes', params: { p_centre_id: 'a', p_student_ids: ['a'], p_today: '2026-10-29' } }])
+  expect(backend.rpcCalls).toEqual([
+    { name: 'get_dashboard_data', params: { p_centre_id: 'a', p_brand: 'robothink', p_today: '2026-10-29' } },
+    { name: 'get_missing_outcomes', params: { p_centre_id: 'a', p_student_ids: ['a'], p_today: '2026-10-29' } },
+  ])
   expect(registerLink('2026-07-30')).toHaveLength(1)
   expect(JSON.stringify(renderer.toJSON())).toContain('Attended sessions stay here until a lesson outcome is recorded.')
   expect(JSON.stringify(renderer.toJSON())).not.toContain('last 90 days')
@@ -307,6 +322,45 @@ it('uses the missing-outcomes RPC when it exists and restores the full history',
 it('shows a retryable error when the RPC itself fails', async () => {
   backend.rpcMissing = false
   backend.rpcFail = 'Boom'
+  await mount()
+  expect(renderer.root.findAllByType(StatCard)).toHaveLength(0)
+  expect(renderer.root.findAllByProps({ role: 'alert' })).toHaveLength(1)
+})
+
+it('uses the dashboard RPC when it exists and skips the batched reads', async () => {
+  backend.dashboardRpcMissing = false
+  const studentA = backend.tables.students[0]
+  backend.dashboardRpcPayload = {
+    students: [studentA],
+    pending_requests: 1,
+    attendance: backend.tables.attendance.filter((row) => row.student_id === 'a'),
+    sessions_today: [],
+    recent_lessons: backend.tables.lesson_records.filter((row) => row.student_id === 'a'),
+    progress: backend.tables.student_progress.filter((row) => row.student_id === 'a'),
+    needs_action: backend.tables.students_requiring_assessment_action.filter((row) => row.student_id === 'a'),
+    feedback_outstanding: 1,
+    recent_attendance: [],
+    missing_outcomes: [{ student_id: 'a', centre_id: 'a', date: '2026-07-30' }],
+  }
+  const registerLink = (date: string) => renderer.root.findByProps({ 'aria-labelledby': 'unmarked-heading' })
+    .findAllByType('a').filter((link) => link.props.href === `/register?date=${date}`)
+  await mount()
+  expect(backend.rpcCalls).toEqual([
+    { name: 'get_dashboard_data', params: { p_centre_id: 'a', p_brand: 'robothink', p_today: '2026-10-29' } },
+  ])
+  // No batched table reads: only the global Creative Week read.
+  expect(backend.calls.every((call) => call.table === 'creative_weeks')).toBe(true)
+  expect(statistic('Expected today')).toBe(1)
+  expect(statistic('Feedback outstanding')).toBe(1)
+  expect(requestNotice()).toBe('1 student request')
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('Student B')
+  expect(registerLink('2026-07-30')).toHaveLength(1)
+  expect(JSON.stringify(renderer.toJSON())).toContain('Attended sessions stay here until a lesson outcome is recorded.')
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('last 90 days')
+})
+
+it('shows a retryable error when the dashboard RPC itself fails', async () => {
+  backend.dashboardRpcFail = 'Boom'
   await mount()
   expect(renderer.root.findAllByType(StatCard)).toHaveLength(0)
   expect(renderer.root.findAllByProps({ role: 'alert' })).toHaveLength(1)
