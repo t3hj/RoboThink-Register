@@ -4,13 +4,15 @@ import { useAuth } from '../lib/auth'
 import { useCentres } from '../lib/centres'
 import { useToast } from './Toast'
 import { BusyButton } from './ui'
-import type { AttendanceSessionType, Student } from '../types'
+import type { AttendanceSessionType, CreativeWeek, Student } from '../types'
 import { ModalOverlay } from './ui'
 
 interface Props {
   date: string
   dayLabel: string
   excludeIds: Set<string>
+  /** The Creative Week covering this date, if one is set up. */
+  creativeWeek?: CreativeWeek | null
   onAdded: () => void
   onClose: () => void
 }
@@ -27,7 +29,7 @@ const REASONS: { value: AttendanceSessionType; label: string; hint: string }[] =
  *  constraint on (student_id, date) means this can never create a
  *  duplicate: adding someone already on the register just updates their
  *  existing row. */
-export default function AddToRegister({ date, dayLabel, excludeIds, onAdded, onClose }: Props) {
+export default function AddToRegister({ date, dayLabel, excludeIds, creativeWeek, onAdded, onClose }: Props) {
   const { profile } = useAuth()
   const { selectedCentreId } = useCentres()
   const { notify } = useToast()
@@ -37,6 +39,10 @@ export default function AddToRegister({ date, dayLabel, excludeIds, onAdded, onC
   const [selected, setSelected] = useState<Student | null>(null)
   const [reason, setReason] = useState<AttendanceSessionType>('catch_up')
   const [busy, setBusy] = useState(false)
+  // Creative Week is only offered as a reason on a date inside a set-up week.
+  const reasons = creativeWeek
+    ? [...REASONS, { value: 'creative_week' as AttendanceSessionType, label: 'Creative Week', hint: `Part of Creative Week — ${creativeWeek.theme}` }]
+    : REASONS
 
   useEffect(() => {
     let cancelled = false
@@ -138,7 +144,7 @@ export default function AddToRegister({ date, dayLabel, excludeIds, onAdded, onC
             <fieldset className="mb-4">
               <legend className="text-sm text-slate-600 mb-1.5">Reason</legend>
               <div className="space-y-1.5">
-                {REASONS.map((r) => (
+                {reasons.map((r) => (
                   <label key={r.value} className="flex items-start gap-2 text-sm p-2 border border-slate-200 rounded-lg has-[:checked]:border-[color:var(--rt-blue)] has-[:checked]:bg-[color:var(--rt-blue-tint)] cursor-pointer">
                     <input
                       type="radio"

@@ -155,7 +155,68 @@ export interface LessonRecord {
   lessons?: { title: string } | null
 }
 
-export type AttendanceSessionType = 'regular' | 'catch_up' | 'special'
+export type AttendanceSessionType = 'regular' | 'catch_up' | 'special' | 'creative_week'
+
+/** One themed week (Monday to Sunday) at the start of a month, set up in
+ *  advance by an admin. RoboThink only — Creative IQ has no Creative Week. */
+export interface CreativeWeek {
+  id: string
+  start_date: string
+  end_date: string
+  theme: string
+  created_by: string | null
+  created_at: string
+}
+
+/** One free-text note per student per Creative Week — for parent meetings,
+ *  assessments, and building on the work at the next Creative Week. */
+export interface CreativeWeekNote {
+  id: string
+  creative_week_id: string
+  student_id: string
+  note: string
+  updated_by: string | null
+  updated_at: string
+}
+
+/** Winner groups: Junior Engineers, Engineers, Advanced Engineers, Coding. */
+export type CreativeWeekLevel = 'jr' | 'eng' | 'adv' | 'coding'
+
+/** One instructor's nomination for one level on one day. One vote per
+ *  instructor per level per centre per day; the day's winner per level is
+ *  the student with the most votes (see lib/creativeWeek). Round 1 is the
+ *  first vote; round 2 is the revote amongst only the tied candidates when
+ *  round 1 ties. */
+export interface CreativeWeekVote {
+  id: string
+  creative_week_id: string
+  date: string
+  centre_id: string
+  level: CreativeWeekLevel
+  student_id: string
+  voter_id: string | null
+  round: 1 | 2
+  created_at: string
+}
+
+/** How a Creative Week winner was decided: outright majority ('vote'),
+ *  revote amongst tied candidates ('revote'), or admin choice after the
+ *  revote also tied ('admin'). */
+export type CreativeWeekWinnerDecision = 'vote' | 'revote' | 'admin'
+
+/** A finalised winner for one level on one day. Rows are written when the
+ *  day's winners are finalised — before that, winners are derived from the
+ *  votes, and the votes stay anonymous (see lib/creativeWeek). */
+export interface CreativeWeekWinner {
+  id: string
+  creative_week_id: string
+  date: string
+  centre_id: string
+  level: CreativeWeekLevel
+  student_id: string
+  decided_by: CreativeWeekWinnerDecision
+  finalised_at: string
+}
 
 export interface Attendance {
   id: string

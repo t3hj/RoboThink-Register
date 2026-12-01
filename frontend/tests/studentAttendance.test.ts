@@ -67,6 +67,26 @@ describe('student attendance uses explicit session records, independently of les
     expect(studentAttendance([mark('2026-11-01', 'Absent'), catchUp], [session('2026-11-08')], today)).toMatchObject({ catchUpsAttended: 1, madeUp: 1, percentage: 100 })
   })
 
+  it('counts a Creative Week session as a normal attended visit, not a catch-up', () => {
+    const stats = studentAttendance([mark('2026-11-16', 'Completed', 'creative_week')], [session('2026-11-16')], today)
+    expect(stats).toMatchObject({ sessionsAttended: 1, catchUpsAttended: 0, madeUp: 0, percentage: 100 })
+  })
+
+  it('a stale catch_up flag on a Creative Week mark does not make it extra', () => {
+    const creative = { ...mark('2026-11-16', 'Completed', 'creative_week'), catch_up: true }
+    const stats = studentAttendance([mark('2026-11-09', 'Absent'), creative], [session('2026-11-16')], today)
+    expect(stats).toMatchObject({ sessionsAttended: 1, catchUpsAttended: 0, madeUp: 0, outstandingAbsences: 1 })
+  })
+
+  it('a second recorded session on a Creative Week day is still an extra one', () => {
+    const stats = studentAttendance(
+      [mark('2026-11-09', 'Absent'), mark('2026-11-16', 'Completed', 'creative_week')],
+      [session('2026-11-16'), session('2026-11-16', 2)],
+      today,
+    )
+    expect(stats).toMatchObject({ sessionsAttended: 2, catchUpsAttended: 1, madeUp: 1, outstandingAbsences: 0 })
+  })
+
   it('has no attendance rate for an empty or unmarked record', () => {
     expect(studentAttendance([], [], today).percentage).toBeNull()
     expect(studentAttendance([mark('2026-11-01', 'Not Arrived')], [], today).percentage).toBeNull()

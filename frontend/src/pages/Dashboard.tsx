@@ -8,12 +8,14 @@ import { PageHeader, StatCard, LoadingPanel, ErrorPanel, EmptyState, StatusBadge
 import CollapsiblePanel from '../components/CollapsiblePanel'
 import { fetchAllRows, queryInBatches } from '../lib/pagination'
 import { clearInflightDashboardData, getDashboardData, getInflightDashboardData, setDashboardData, setInflightDashboardData, type DashboardData } from '../lib/dashboardCache'
-import { loadMissingOutcomes, type MissingOutcomeRow } from '../lib/missingOutcomes'
+import { loadMissingOutcomes, computeMissingOutcomes, type MissingOutcomeRow } from '../lib/missingOutcomes'
+import { creativeWeekSetupReminder } from '../lib/creativeWeek'
+import { loadCreativeWeeks } from '../lib/creativeWeekData'
 import { attendanceState } from '../lib/attendedSessionsUi'
 import { RobotWave } from '../components/RobotArt'
 import { todayISO, formatDisplayDate, addDays } from '../lib/dates'
 import { isExpectedOnDate, findUnmarkedSessions } from '../lib/attendanceStats'
-import type { Attendance, Student, LessonRecord, StudentProgress, StudentRequiringAction } from '../types'
+import type { Attendance, CreativeWeek, Student, LessonRecord, StudentProgress, StudentRequiringAction } from '../types'
 
 /** Missing lesson outcomes are only chased for one term when the database
  * does not have the get_missing_outcomes RPC yet. A term-time block is 12
@@ -34,6 +36,37 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null)
   const [visibleCount, setVisibleCount] = useState(12)
   const today = todayISO()
+  // The Creative Week setup reminder is a separate, tiny read — not part of
+  // the cached dashboard payload. It only shows once the weeks have loaded
+  // successfully, so a missing table (migration not applied yet) never
+  // produces a banner that leads nowhere.
+  const [weeks, setWeeks] = useState<CreativeWeek[]>([])
+  const [weeksLoaded, setWeeksLoaded] = useState(false)
+  useEffect(() => {
+    if (activeBrand !== 'robothink') {
+      setWeeks([])
+      setWeeksLoaded(false)
+      return
+    }
+    // Same gate as the main load: no reads before a working centre is
+    // known, so the reminder never fires a request for an unassigned
+    // instructor or while centres are still loading.
+    if (centresLoading || centresError || (!selectedCentreId && !isAllCentres)) {
+      setWeeks([])
+      setWeeksLoaded(false)
+      return
+    }
+    let cancelled = false
+    void loadCreativeWeeks().then(({ weeks, error }) => {
+      if (cancelled) return
+      if (!error) {
+        setWeeks(weeks)
+        setWeeksLoaded(true)
+      }
+    })
+    return () => { cancelled = true }
+  }, [activeBrand, centresLoading, centresError, selectedCentreId, isAllCentres])
+  const setupReminder = weeksLoaded ? creativeWeekSetupReminder(weeks, today) : null
   const scope = JSON.stringify([today, activeBrand, selectedCentreId, isAllCentres, centresLoading, centresError])
   const activeScope = useRef(scope)
   activeScope.current = scope
@@ -106,8 +139,6 @@ export default function Dashboard() {
         return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
       }
       // Never fall back to an unfiltered query for an empty centre.
-      const sessionKey = (row: { centre_id: string; student_id: string; date: string }) =>
-        [row.centre_id, row.student_id, row.date].join('/')
       const [attendanceRes, lessonsRes, progressRes, actionRes, feedbackRes, recentAttRes, sessionsRes, missingRes] = ids.length ? await Promise.all([
         queryInBatches(ids, attendanceFor),
         queryInBatches(ids, (batch) => supabase.from('lesson_records').select('*, profiles(name), levels(name)').in('student_id', batch).eq('status', 'completed').order('created_at', { ascending: false }).limit(8)),
@@ -126,8 +157,8 @@ export default function Dashboard() {
           if (rpc.rows) return { data: rpc.rows, error: null, fullHistory: true }
           if (rpc.error) throw rpc.error
           const [presentRes, outcomesRes] = await Promise.all([
-            queryInBatches(ids, (batch) => fetchAllRows<{ student_id: string; date: string; centre_id: string }>(() => {
-              const query = supabase.from('attendance').select('student_id,date,centre_id').in('student_id', batch)
+            queryInBatches(ids, (batch) => fetchAllRows<{ student_id: string; date: string; centre_id: string; session_type: string | null }>(() => {
+              const query = supabase.from('attendance').select('student_id,date,centre_id,session_type').in('student_id', batch)
                 .in('status', ['Arrived', 'Completed']).gte('date', outcomeHistoryStart).lte('date', today).order('id')
               return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
             })),
@@ -139,8 +170,7 @@ export default function Dashboard() {
           ])
           const fallbackError = presentRes.error ?? outcomesRes.error
           if (fallbackError) throw fallbackError
-          const recorded = new Set((outcomesRes.data ?? []).map(sessionKey))
-          return { data: (presentRes.data ?? []).filter((row) => !recorded.has(sessionKey(row))), error: null, fullHistory: false }
+          return { data: computeMissingOutcomes(presentRes.data ?? [], outcomesRes.data ?? []), error: null, fullHistory: false }
         })(),
       ]) : [empty, empty, empty, empty, empty, empty, empty, { data: [], error: null, fullHistory: false }]
       if (!isCurrent()) return null
@@ -222,7 +252,10 @@ export default function Dashboard() {
     .sort((a, b) => (a.preferred_time ?? '').localeCompare(b.preferred_time ?? ''))
   const incompleteEntries = data.expected.flatMap((student) => {
     const state = attendanceState(attendanceByStudent.get(student.id)?.status)
-    if (state === 'attended' && !recordedStudents.has(student.id)) return [{ student, reason: 'Session details not recorded' }]
+    // A Creative Week session needs no session details: the attendance mark
+    // is the whole record, so it must not show up as unfinished.
+    const isCreativeWeek = attendanceByStudent.get(student.id)?.session_type === 'creative_week'
+    if (state === 'attended' && !isCreativeWeek && !recordedStudents.has(student.id)) return [{ student, reason: 'Session details not recorded' }]
     if (state === 'not_entered' && recordedStudents.has(student.id)) return [{ student, reason: 'Session recorded — attendance mark still needed' }]
     return []
   })
@@ -250,6 +283,26 @@ export default function Dashboard() {
         <Link to="/curriculum" className="btn-ghost text-sm">📚 Curriculum</Link>
         <Link to="/reports" className="btn-ghost text-sm">📊 Reports</Link>
       </nav>
+
+      {setupReminder && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 mb-6 text-sm flex flex-wrap items-center gap-3" role="status">
+          <span>
+            <span className="font-semibold">
+              Creative Week {setupReminder.started ? 'started' : 'starts'} {formatDisplayDate(setupReminder.monday)}
+            </span>
+            {role === 'admin'
+              ? setupReminder.started
+                ? ' and no theme has been set yet — set it up now.'
+                : ' — set it up and pick the theme.'
+              : setupReminder.started
+                ? ' and the theme has not been set yet — ask an admin to set it up.'
+                : ' — the theme has not been set yet.'}
+          </span>
+          <Link to="/creative-week" className="btn-ghost text-xs whitespace-nowrap">
+            {role === 'admin' ? 'Set up Creative Week' : 'View Creative Week'}
+          </Link>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatCard value={data.expected.length} label="Expected today" />

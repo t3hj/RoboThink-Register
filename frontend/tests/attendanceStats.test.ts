@@ -116,7 +116,7 @@ describe('sessionTimeBreakdown — computed from actual schedule data, never har
 import { classifyAttendance, summariseAttendance, isExpectedOnDate, findUnmarkedSessions } from '../src/lib/attendanceStats'
 import type { Student } from '../src/types'
 
-const row = (date: string, status: 'Arrived' | 'Completed' | 'Absent' | 'Not Arrived', session_type: 'regular' | 'catch_up' | 'special' = 'regular') => ({
+const row = (date: string, status: 'Arrived' | 'Completed' | 'Absent' | 'Not Arrived', session_type: 'regular' | 'catch_up' | 'special' | 'creative_week' = 'regular') => ({
   date,
   status,
   session_type,
@@ -175,6 +175,30 @@ describe('make-up sessions', () => {
   it('a made-up absence does not trigger the missed flags', () => {
     const rows = [row('2026-09-10', 'Absent'), row('2026-09-12', 'Completed', 'catch_up'), row('2026-09-03', 'Completed')]
     expect(attendanceFlag({ rows, today: '2026-09-14', hasSchedule: true })).toBeNull()
+  })
+})
+
+describe('Creative Week sessions count as normal sessions', () => {
+  it('an attended Creative Week session counts as attended, not extra', () => {
+    const rows = [row('2026-11-30', 'Completed', 'creative_week'), row('2026-12-01', 'Completed')]
+    expect(summariseAttendance(rows)).toEqual({ attended: 2, missed: 0, madeUp: 0, extra: 0 })
+  })
+
+  it('a Creative Week session does not make up an absence', () => {
+    const rows = [row('2026-11-23', 'Absent'), row('2026-11-30', 'Completed', 'creative_week')]
+    expect(summariseAttendance(rows)).toEqual({ attended: 1, missed: 1, madeUp: 0, extra: 0 })
+    expect(attendancePercentage(rows)).toBe(50)
+  })
+
+  it('a stale catch_up flag on a Creative Week row does not make it extra', () => {
+    const rows = [{ ...row('2026-11-30', 'Completed', 'creative_week'), catch_up: true }]
+    expect(classifyAttendance(rows)[0].kind).toBe('attended')
+    expect(summariseAttendance(rows).extra).toBe(0)
+  })
+
+  it('an absent Creative Week session is a miss like any other absence', () => {
+    const rows = [row('2026-11-30', 'Absent', 'creative_week')]
+    expect(classifyAttendance(rows)[0].kind).toBe('missed')
   })
 })
 
