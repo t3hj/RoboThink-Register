@@ -2,7 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SessionEntryRow from '../src/components/SessionEntryRow'
 import AddToRegister from '../src/components/AddToRegister'
-import type { Attendance, CreativeWeek, Lesson, Student } from '../src/types'
+import type { Attendance, CreativeWeek, Lesson, RemediationPlan, Student } from '../src/types'
 
 const backend = vi.hoisted(() => ({ rpc: vi.fn(), upsert: vi.fn(), students: [] as Student[] }))
 vi.mock('../src/lib/supabaseClient', () => ({
@@ -90,6 +90,21 @@ describe('marking a session as Creative Week', () => {
     await act(async () => { renderer = create(<SessionEntryRow {...base} attendance={{ status: 'Arrived', session_type: 'creative_week' } as Attendance} />) })
     await act(async () => button('This build also completed a lesson')!.props.onClick())
     expect(button('Save')).toBeDefined()
+  })
+
+  it('a Creative Week session with no recorded lesson reads as recorded, not "Needs recording"', async () => {
+    await act(async () => { renderer = create(<SessionEntryRow {...base} attendance={{ status: 'Arrived', session_type: 'creative_week' } as Attendance} />) })
+    const rendered = JSON.stringify(renderer.toJSON())
+    expect(rendered).not.toContain('Needs recording')
+    // The badge carries the plain style, not the amber "attention" one.
+    expect(rendered).not.toContain('badge-assess')
+  })
+
+  it('a regular attended session with no recorded lesson still says "Needs recording"', async () => {
+    // A remediation-due plan stops the blank form auto-opening, so the
+    // badge itself is what renders.
+    await act(async () => { renderer = create(<SessionEntryRow {...base} plan={{ status: 'required' } as RemediationPlan} attendance={{ status: 'Arrived', session_type: 'regular' } as Attendance} />) })
+    expect(JSON.stringify(renderer.toJSON())).toContain('Needs recording')
   })
 
   it('unmarking a Creative Week session returns it to a regular session', async () => {
