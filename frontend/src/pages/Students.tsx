@@ -8,7 +8,7 @@ import StudentForm from '../components/StudentForm'
 import { levelLabel, parseLevelName } from '../lib/curriculum'
 import { describeSlots, weeklySlots } from '../lib/attendanceStats'
 import { formatTime12h } from '../lib/dates'
-import { isLevelComplete, progressPercent } from '../lib/studentProgress'
+import { progressPercent, studentProgressText } from '../lib/studentProgress'
 import type { Student, StudentProgress } from '../types'
 
 type SortKey = 'name' | 'day' | 'level' | 'progress'
@@ -155,11 +155,8 @@ export default function Students() {
       ) : (
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {visible.map((s) => {
-            const levelComplete = isLevelComplete(s.progress)
-            const pct = progressPercent(s.progress?.current_lesson_number, s.progress?.total_lessons)
-            const progressText = levelComplete
-              ? ' · Level complete'
-              : `${s.progress?.current_lesson_number != null ? ` · Lesson ${s.progress.current_lesson_number}` : ''}${s.progress?.total_lessons ? ` of ${s.progress.total_lessons}` : ''}`
+            const pct = progressPercent(s.progress)
+            const progressText = studentProgressText(s.progress)
             return (
               <Link key={s.id} to={`/students/${s.id}`} className="card p-4 hover:shadow-md transition-shadow flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
