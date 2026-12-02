@@ -14,7 +14,7 @@ import { creativeWeekSetupReminder } from '../lib/creativeWeek'
 import { loadCreativeWeeks } from '../lib/creativeWeekData'
 import { attendanceState } from '../lib/attendedSessionsUi'
 import { RobotWave } from '../components/RobotArt'
-import { todayISO, formatDisplayDate, addDays } from '../lib/dates'
+import { todayISO, formatDisplayDate, formatShortDate, addDays } from '../lib/dates'
 import { isExpectedOnDate, findUnmarkedSessions } from '../lib/attendanceStats'
 import type { Attendance, CreativeWeek, Student, LessonRecord, StudentProgress, StudentRequiringAction } from '../types'
 
@@ -150,18 +150,23 @@ export default function Dashboard() {
       if (pending) {
         setLoading(true)
         setError(null)
+        let loaded = false
         try {
           const data = await pending
           if (isCurrent() && data) {
             setData(data)
             setLoadedScope(requestedScope)
+            loaded = true
           }
         } catch {
           // The in-flight load reports its own failure; nothing more to do.
         } finally {
-          if (isCurrent()) setLoading(false)
+          if (isCurrent() && loaded) setLoading(false)
         }
-        return
+        if (loaded || !isCurrent()) return
+        // The in-flight load was superseded before it could finish, so it
+        // resolved with nothing and no other load will fetch this scope.
+        // Fall through and start a fresh load instead of spinning forever.
       }
     }
     setLoading(true)
@@ -342,10 +347,10 @@ export default function Dashboard() {
       </p>
 
       <nav aria-label="Quick actions" className="flex flex-wrap gap-2 mb-6">
-        <Link to="/register" className="btn-ghost text-sm">📋 Today's Register</Link>
-        <Link to="/students" className="btn-ghost text-sm">🧑‍🎓 Students</Link>
-        <Link to="/curriculum" className="btn-ghost text-sm">📚 Curriculum</Link>
-        <Link to="/reports" className="btn-ghost text-sm">📊 Reports</Link>
+        <Link to="/register" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#1f9d55' }} />Today's Register</Link>
+        <Link to="/students" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#2f6fed' }} />Students</Link>
+        <Link to="/curriculum" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#1f9d55' }} />Curriculum</Link>
+        <Link to="/reports" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#2f6fed' }} />Reports</Link>
       </nav>
 
       {setupReminder && (
@@ -421,7 +426,7 @@ export default function Dashboard() {
                       {l.levels?.name ?? `Level ${l.level_id}`} · {l.profiles?.name ?? 'Unassigned'}
                     </div>
                   </div>
-                  <span className="text-xs text-slate-600 whitespace-nowrap">{l.date}</span>
+                  <span className="text-xs text-slate-600 whitespace-nowrap">{formatShortDate(l.date)}</span>
                 </li>
               ))}
             </ul>

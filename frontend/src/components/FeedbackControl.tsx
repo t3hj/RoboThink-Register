@@ -67,7 +67,7 @@ export default function FeedbackControl({ feedbackId, status, studentName, onCha
   return (
     <div className="flex items-center gap-2 flex-wrap text-sm">
       <span className="inline-flex items-center gap-1.5 text-amber-800 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-0.5">
-        <span aria-hidden>📝</span> {reminder}
+        {reminder}
       </span>
       {status === 'not_written' && (
         <button className="btn-ghost text-xs py-1" disabled={busy} onClick={() => void setStatus('written_not_taken')}>
