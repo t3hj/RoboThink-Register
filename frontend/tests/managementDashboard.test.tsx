@@ -10,7 +10,7 @@ const backend = vi.hoisted(() => ({
   all: false,
   brand: 'robothink',
   tables: {} as Record<string, Row[]>,
-  calls: [] as { table: string; filters: [string, unknown][] }[],
+  calls: [] as { table: string; filters: [string, unknown][]; orders: string[] }[],
   saves: [] as Row[],
   failSave: false,
   delay: null as Promise<void> | null,
@@ -41,6 +41,7 @@ vi.mock('../src/lib/supabaseClient', () => ({
   supabase: {
     from: (table: string) => {
       const filters: [string, unknown][] = []
+      const orders: string[] = []
       let single = false
       let start = 0
       let end = Infinity
@@ -49,7 +50,10 @@ vi.mock('../src/lib/supabaseClient', () => ({
       if (table === 'students') backend.delay = null
       const query = {
         select: () => query,
-        order: () => query,
+        order: (column: string) => {
+          orders.push(column)
+          return query
+        },
         eq: (column: string, value: unknown) => {
           filters.push([column, value])
           return query
@@ -79,7 +83,7 @@ vi.mock('../src/lib/supabaseClient', () => ({
             )
             .slice(start, end)
           if (wait) await wait
-          backend.calls.push({ table, filters })
+          backend.calls.push({ table, filters, orders })
           if (save)
             return resolve(
               backend.failSave
@@ -250,6 +254,15 @@ it('shows lesson progression for the scoped students', async () => {
   expect(stat('Completed this week')).toBe(1)
   expect(stat('At assessment')).toBe(1)
   expect(JSON.stringify(renderer.toJSON())).toContain('Progression · last 12 weeks')
+})
+it('orders the student_progress read by student_id — the view has no id column', async () => {
+  backend.tables.student_progress = [{ student_id: 'a', current_kind: 'assessment' }]
+  await mount()
+  const progressCalls = backend.calls.filter((call) => call.table === 'student_progress')
+  expect(progressCalls.length).toBeGreaterThan(0)
+  for (const call of progressCalls) expect(call.orders).toEqual(['student_id'])
+  for (const call of backend.calls.filter((call) => call.table !== 'students' && call.table !== 'student_progress'))
+    expect(call.orders).toEqual(['id'])
 })
 it('ignores a slow result from the previously selected centre', async () => {
   let finish!: () => void
