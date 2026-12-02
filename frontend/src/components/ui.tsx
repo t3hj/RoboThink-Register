@@ -1,7 +1,7 @@
 import React from 'react'
 import type { AttendanceStatus } from '../types'
 import { friendlyMessage } from '../lib/errors'
-import { RobotIdle } from './RobotArt'
+import { RobotIdle, RobotWave } from './RobotArt'
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useRef } from 'react'
 
@@ -56,6 +56,11 @@ export function ErrorPanel({ message, onRetry }: { message: string; onRetry?: ()
 export function LoadingPanel({ label = 'Loading…' }: { label?: string }) {
   return (
     <div className="card p-8 text-center text-slate-600" role="status" aria-live="polite">
+      <div className="flex justify-center mb-3">
+        <span className="mascot-ring" style={{ '--ring': 'var(--rt-blue)' } as React.CSSProperties}>
+          <RobotWave className="w-12 h-12" />
+        </span>
+      </div>
       <div className="inline-block w-6 h-6 border-2 border-slate-300 border-t-[color:var(--rt-primary)] rounded-full animate-spin mb-3" />
       <div className="text-sm">{label}</div>
     </div>
@@ -67,10 +72,12 @@ export function EmptyState({ title, hint, robot }: { title: string; hint?: strin
     <div className="card p-8 text-center">
       {robot && (
         <div className="flex justify-center mb-3">
-          <RobotIdle className="w-14 h-14" />
+          <span className="mascot-ring" style={{ '--ring': 'var(--rt-yellow)' } as React.CSSProperties}>
+            <RobotIdle className="w-20 h-20" />
+          </span>
         </div>
       )}
-      <div className="font-medium text-slate-700 mb-1">{title}</div>
+      <div className="font-display font-bold text-base text-slate-700 mb-1">{title}</div>
       {hint && <div className="text-sm text-slate-600">{hint}</div>}
     </div>
   )
@@ -83,32 +90,46 @@ const ACCENT_VAR: Record<BrandAccent, string> = {
   red: 'var(--rt-red)',
   blue: 'var(--rt-blue)',
 }
+const ACCENT_TINT: Record<BrandAccent, string> = {
+  yellow: 'var(--rt-yellow-tint)',
+  green: 'var(--rt-green-tint)',
+  red: 'var(--rt-red-tint)',
+  blue: 'var(--rt-blue-tint)',
+}
 
 /** Page header with title, subtitle and optional actions. `accent` is a
- *  purely decorative brand-colour touch (see .accent-bar) — it carries no
- *  status meaning. Renders an <h1> — each route is a distinct page and this
- *  is its one main heading. */
+ *  purely decorative brand-colour touch — it picks the hero band's tint
+ *  and the eyebrow colour, and carries no status meaning. Renders an
+ *  <h1> — each route is a distinct page and this is its one main
+ *  heading. Pass `mascot` to put a RoboThink friend at the side of the
+ *  header. */
 export function PageHeader({
   title,
   subtitle,
   actions,
   accent = 'blue',
+  eyebrow,
+  mascot,
 }: {
   title: string
   subtitle?: string
   actions?: React.ReactNode
   accent?: BrandAccent
+  eyebrow?: string
+  mascot?: React.ReactNode
 }) {
   return (
     <div
-      className="accent-bar flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5"
-      style={{ '--accent-color': ACCENT_VAR[accent] } as React.CSSProperties}
+      className="hero-band flex flex-col sm:flex-row sm:items-center gap-4 p-5 sm:p-6 mb-6"
+      style={{ '--hero-accent': ACCENT_VAR[accent], '--hero-tint': ACCENT_TINT[accent] } as React.CSSProperties}
     >
-      <div>
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        {subtitle && <div className="text-sm text-slate-600 mt-0.5">{subtitle}</div>}
+      <div className="min-w-0 flex-1">
+        {eyebrow && <div className="eyebrow mb-1.5" style={{ '--eyebrow-color': ACCENT_VAR[accent] } as React.CSSProperties}>{eyebrow}</div>}
+        <h1 className="text-[1.75rem] leading-tight sm:text-4xl">{title}</h1>
+        {subtitle && <div className="text-[0.9375rem] text-slate-600 mt-1">{subtitle}</div>}
+        {actions && <div className="flex items-center gap-2 flex-wrap mt-4">{actions}</div>}
       </div>
-      {actions && <div className="flex items-center gap-2 flex-wrap">{actions}</div>}
+      {mascot && <div className="hidden sm:block shrink-0">{mascot}</div>}
     </div>
   )
 }
@@ -121,9 +142,9 @@ export function StatCard({ value, label, tone }: { value: React.ReactNode; label
   const accent =
     tone === 'good' ? 'var(--rt-green)' : tone === 'bad' ? 'var(--rt-red)' : tone === 'warn' ? 'var(--rt-yellow)' : 'var(--rt-blue)'
   return (
-    <div className="card card-accent-top p-4 text-center" style={{ '--accent-color': accent } as React.CSSProperties}>
-      <div className={`text-3xl font-bold tabular-nums ${toneClass}`}>{value}</div>
-      <div className="text-sm text-slate-600 mt-1">{label}</div>
+    <div className="card card-accent-top p-4 sm:p-5 text-center" style={{ '--accent-color': accent } as React.CSSProperties}>
+      <div className={`text-4xl font-display font-extrabold tabular-nums ${toneClass}`}>{value}</div>
+      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mt-1.5">{label}</div>
     </div>
   )
 }

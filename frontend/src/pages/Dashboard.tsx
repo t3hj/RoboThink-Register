@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../lib/auth'
@@ -335,26 +335,27 @@ export default function Dashboard() {
         title="Today at a glance"
         subtitle={`${formatDisplayDate(today)} · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Working centre'}`}
         accent="yellow"
+        eyebrow="RoboThink Register"
+        mascot={<RobotWave className="w-20 h-20" />}
         actions={
           <Link to="/register" className="btn-primary">
             Take Register
           </Link>
         }
       />
-      <p className="text-sm text-slate-600 -mt-3 mb-4 flex items-center gap-2">
-        <RobotWave className="w-9 h-9 -ml-1" />
+      <p className="text-sm text-slate-600 -mt-3 mb-4">
         Signed in as <span className="font-medium">{profile?.name ?? 'staff'}</span>
       </p>
 
       <nav aria-label="Quick actions" className="flex flex-wrap gap-2 mb-6">
-        <Link to="/register" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#1f9d55' }} />Today's Register</Link>
-        <Link to="/students" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#2f6fed' }} />Students</Link>
-        <Link to="/curriculum" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#1f9d55' }} />Curriculum</Link>
-        <Link to="/reports" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#2f6fed' }} />Reports</Link>
+        <Link to="/register" className="quick-chip" style={{ '--chip': 'var(--rt-green)' } as CSSProperties}><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--rt-green)' }} />Today's Register</Link>
+        <Link to="/students" className="quick-chip" style={{ '--chip': 'var(--rt-blue)' } as CSSProperties}><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--rt-blue)' }} />Students</Link>
+        <Link to="/curriculum" className="quick-chip" style={{ '--chip': 'var(--rt-green)' } as CSSProperties}><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--rt-green)' }} />Curriculum</Link>
+        <Link to="/reports" className="quick-chip" style={{ '--chip': 'var(--rt-blue)' } as CSSProperties}><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--rt-blue)' }} />Reports</Link>
       </nav>
 
       {setupReminder && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 mb-6 text-sm flex flex-wrap items-center gap-3" role="status">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 mb-6 text-sm flex flex-wrap items-center gap-3" role="status">
           <span>
             <span className="font-semibold">
               Creative Week {setupReminder.started ? 'started' : 'starts'} {formatDisplayDate(setupReminder.monday)}
@@ -382,8 +383,8 @@ export default function Dashboard() {
 
       <div className="grid md:grid-cols-2 gap-6">
         <section className="card p-4" aria-labelledby="upcoming-heading">
-          <div className="flex items-center justify-between mb-3">
-            <h3 id="upcoming-heading" className="font-semibold">Upcoming today</h3>
+          <div className="section-head mb-3">
+            <h3 id="upcoming-heading" className="font-display font-bold">Upcoming today</h3>
             <span className="badge">{upcoming.length} not arrived</span>
           </div>
           {upcoming.length === 0 ? (
@@ -411,7 +412,9 @@ export default function Dashboard() {
         </section>
 
         <section className="card p-4">
-          <h3 className="font-semibold mb-3">Recent lesson completions</h3>
+          <div className="section-head mb-3">
+            <h3 className="font-display font-bold">Recent lesson completions</h3>
+          </div>
           {data.recentLessons.length === 0 ? (
             <EmptyState title="No lessons recorded yet" />
           ) : (
@@ -465,8 +468,8 @@ export default function Dashboard() {
       )}
 
       <section className="card p-4 mt-6" aria-labelledby="unmarked-heading">
-        <div className="flex items-center justify-between mb-1">
-          <h3 id="unmarked-heading" className="font-semibold">Registers still to fill in</h3>
+        <div className="section-head mb-1">
+          <h3 id="unmarked-heading" className="font-display font-bold">Registers still to fill in</h3>
           <span className={`badge ${data.unmarked.length > 0 ? 'badge-assess' : ''}`}>{data.unmarked.length}</span>
         </div>
         <p className="text-xs text-slate-600 mb-3">
@@ -493,8 +496,8 @@ export default function Dashboard() {
       </section>
 
       <section className="card p-4 mt-6">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-semibold">Needs assessment / remediation follow-up</h3>
+        <div className="section-head mb-3">
+          <h3 className="font-display font-bold">Needs assessment / remediation follow-up</h3>
           <span className="badge">{data.needsAction.length}</span>
         </div>
         {data.needsAction.length === 0 ? (
@@ -515,23 +518,25 @@ export default function Dashboard() {
       </section>
 
       <section className="card p-4 mt-6">
-        <h3 className="font-semibold mb-3">Students</h3>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4 text-sm">
-          <div className="bg-slate-50 rounded-lg p-3">
-            <div className="text-xl font-bold">{data.totals.total}</div>
-            <div className="text-slate-600">Total students</div>
+        <div className="section-head mb-3">
+          <h3 className="font-display font-bold">Students</h3>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+          <div className="tile" style={{ '--tile': 'var(--rt-blue)' } as CSSProperties}>
+            <div className="tile-value">{data.totals.total}</div>
+            <div className="tile-label">Total students</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-3">
-            <div className="text-xl font-bold">{data.totals.active}</div>
-            <div className="text-slate-600">Active</div>
+          <div className="tile" style={{ '--tile': 'var(--rt-green)' } as CSSProperties}>
+            <div className="tile-value">{data.totals.active}</div>
+            <div className="tile-label">Active</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-3">
-            <div className="text-xl font-bold">{data.sessionsToday.length}</div>
-            <div className="text-slate-600">Sessions recorded today</div>
+          <div className="tile" style={{ '--tile': 'var(--rt-yellow)' } as CSSProperties}>
+            <div className="tile-value">{data.sessionsToday.length}</div>
+            <div className="tile-label">Sessions recorded today</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-3">
-            <div className="text-xl font-bold">{notMarked}</div>
-            <div className="text-slate-600">Awaiting register mark</div>
+          <div className="tile" style={{ '--tile': 'var(--rt-red)' } as CSSProperties}>
+            <div className="tile-value">{notMarked}</div>
+            <div className="tile-label">Awaiting register mark</div>
           </div>
         </div>
         <Link to="/students" className="text-sm text-[color:var(--rt-primary)] font-medium hover:underline">

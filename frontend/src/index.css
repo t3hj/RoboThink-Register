@@ -15,14 +15,21 @@
   --rt-red-tint: #fbe2e0;
   --rt-blue: #2f6fed;
   --rt-blue-tint: #e1eafd;
+  --rt-purple: #7c3aed;
+  --rt-purple-tint: #ede9fe;
 
   --rt-primary: var(--rt-blue);
   --rt-link: #1d4ed8;
   --rt-danger: #b91c1c;
   --rt-ink: #182238;
   --rt-ink-soft: #4b5568;
-  --rt-paper: #f6f3ec;
+  --rt-paper: #fbf9f3;
   --rt-amber: #de9b33;
+
+  /* Rounded, friendly display face for headings, echoing the playful
+     wordmark and headings on robothink.co.uk. Falls back to the system
+     stack when the webfont cannot load (offline use still looks right). */
+  --rt-display: 'Nunito', 'Avenir Next Rounded', 'Trebuchet MS', system-ui, sans-serif;
 }
 
 /* Creative IQ palette, sampled from creative-iq.co.uk: sunny yellow
@@ -49,7 +56,7 @@
 /* Thin four-colour brand stripe — a decorative identity mark, not a status
    indicator. Used once, at the very top of the app shell. */
 .brand-stripe {
-  height: 4px;
+  height: 6px;
   width: 100%;
   background: linear-gradient(
     90deg,
@@ -63,8 +70,8 @@
 /* Left accent bar for page headers / section headers — rotates through the
    brand palette by position via inline style, not by meaning. */
 .accent-bar {
-  border-left: 4px solid var(--accent-color, var(--rt-blue));
-  padding-left: 0.875rem;
+  border-left: 5px solid var(--accent-color, var(--rt-blue));
+  padding-left: 1rem;
 }
 
 body {
@@ -73,12 +80,10 @@ body {
   color: var(--rt-ink);
   -webkit-font-smoothing: antialiased;
   line-height: 1.5;
-  /* Soft brand-coloured glow behind the paper background so pages feel less flat. */
+  /* Flat warm paper, like the white sections of robothink.co.uk — the
+     page stays calm so the brand colours on cards and buttons do the
+     talking. */
   background-color: var(--rt-paper);
-  background-image:
-    radial-gradient(60rem 30rem at 100% -10%, color-mix(in srgb, var(--rt-yellow) 14%, transparent), transparent 70%),
-    radial-gradient(50rem 28rem at -10% 0%, color-mix(in srgb, var(--rt-blue) 8%, transparent), transparent 70%);
-  background-attachment: fixed;
 }
 
 ::selection { background: var(--rt-yellow-tint); color: var(--rt-ink); }
@@ -90,7 +95,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--rt-primary) 22%, transparent);
 }
 
-h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.01em; }
+/* Display face for headings and anything that should read as a headline. */
+.font-display { font-family: var(--rt-display); }
+
+h1, h2 { font-family: var(--rt-display); font-weight: 800; letter-spacing: -0.02em; }
+h3, h4 { font-family: var(--rt-display); font-weight: 700; letter-spacing: -0.01em; }
 
 /* Consistent, visible focus ring everywhere (keyboard nav + accessibility) —
    uses the brand blue as a functional "focused" indicator, not decoration. */
@@ -103,14 +112,88 @@ h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.01em; }
 /* Reusable component classes (plain CSS, Tailwind-v4 safe) */
 .card {
   background: #fff;
-  border: 1px solid #e9edf3;
-  border-radius: 1rem;
-  box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 4px 14px -6px rgb(15 23 42 / 0.06);
+  border: 1px solid #eae6da;
+  border-radius: 1.125rem;
+  /* Layered warm shadow, like the hot-chocolate tracker's cards: a soft
+     ambient layer plus a tighter contact layer, so cards sit on the page
+     instead of floating flat on it. */
+  box-shadow:
+    0 1px 2px 0 rgb(24 34 56 / 0.05),
+    0 2px 6px -2px rgb(24 34 56 / 0.06),
+    0 10px 28px -14px rgb(24 34 56 / 0.14);
 }
 
 /* Cards that act as links/buttons get a gentle lift. */
 .card-hover { transition: transform 0.15s ease, box-shadow 0.15s ease; }
-.card-hover:hover { transform: translateY(-2px); box-shadow: 0 2px 4px 0 rgb(15 23 42 / 0.05), 0 10px 24px -8px rgb(15 23 42 / 0.12); }
+.card-hover:hover { transform: translateY(-2px); box-shadow: 0 2px 4px 0 rgb(24 34 56 / 0.05), 0 16px 32px -12px rgb(24 34 56 / 0.18); }
+
+/* Small uppercase eyebrow label above a heading, in the FPL Scout style:
+   tight, bold, wide-tracked, in the brand colour. */
+.eyebrow {
+  font-family: var(--rt-display);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--eyebrow-color, var(--rt-primary));
+}
+
+/* Section heading with a rule line running to the card edge, as on the
+   FPL Scout team lists — the heading stays small and the rule carries
+   the eye across. */
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.section-head::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e7e2d5;
+}
+
+/* Tinted hero band for page headers: the page title sits on a soft wash
+   of the page's accent colour, with the mascot at the side. The tint is
+   decorative brand colour, never a status signal. */
+.hero-band {
+  background: color-mix(in srgb, var(--hero-tint, var(--rt-blue-tint)) 62%, white);
+  border: 1px solid color-mix(in srgb, var(--hero-accent, var(--rt-blue)) 22%, white);
+  border-radius: 1.125rem;
+  box-shadow:
+    0 1px 2px 0 rgb(24 34 56 / 0.05),
+    0 10px 28px -16px rgb(24 34 56 / 0.16);
+}
+
+/* Tinted mini-stat tiles (Dashboard "Students" strip and friends): each
+   tile carries one brand tint so the strip reads as a set, not a grey
+   grid. Tints are decorative; the numbers carry the meaning. */
+.tile {
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--tile, var(--rt-blue)) 24%, white);
+  background: color-mix(in srgb, var(--tile, var(--rt-blue)) 9%, white);
+  padding: 0.75rem;
+}
+.tile .tile-value {
+  font-family: var(--rt-display);
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--rt-ink);
+}
+.tile .tile-label { font-size: 0.8125rem; color: var(--rt-ink-soft); margin-top: 0.125rem; }
+
+/* Soft tinted ring behind a mascot portrait, for empty states and the
+   sign-in page — the mascot reads as a character, not a floating image. */
+.mascot-ring {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ring, var(--rt-yellow)) 16%, white);
+  border: 1px solid color-mix(in srgb, var(--ring, var(--rt-yellow)) 30%, white);
+  padding: 0.5rem;
+}
 
 /* Page content fades in on every route change. Opacity only: a transform here
    would make this element the containing block for position:fixed children,
@@ -133,20 +216,21 @@ h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.01em; }
   align-items: center;
   gap: 0.625rem;
   min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.625rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.75rem;
   font-size: 0.875rem;
-  font-weight: 500;
+  font-weight: 600;
   white-space: normal;
   overflow-wrap: anywhere;
   color: var(--rt-ink-soft);
   transition: background 0.15s ease, color 0.15s ease;
 }
-.nav-link:hover { background: color-mix(in srgb, var(--rt-primary) 7%, white); color: var(--rt-ink); }
+.nav-link:hover { background: color-mix(in srgb, var(--rt-primary) 9%, white); color: var(--rt-ink); }
 .nav-link[aria-current='page'] {
   background: var(--rt-primary);
   color: #fff;
-  box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--rt-primary) 70%, transparent);
+  font-weight: 700;
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--rt-primary) 70%, transparent);
 }
 .nav-dot { width: 0.5rem; height: 0.5rem; border-radius: 9999px; background: var(--dot, var(--rt-blue)); flex: none; }
 .nav-link[aria-current='page'] .nav-dot { background: #fff; }
@@ -158,31 +242,53 @@ h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.01em; }
 .btn-primary {
   background: var(--rt-primary);
   color: #fff;
-  font-weight: 600;
-  padding: 0.5rem 1rem;
-  border-radius: 0.5rem;
+  font-family: var(--rt-display);
+  font-weight: 800;
+  padding: 0.625rem 1.25rem;
+  border-radius: 0.875rem;
   border: none;
   cursor: pointer;
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05), 0 4px 10px -4px color-mix(in srgb, var(--rt-primary) 55%, transparent);
-  transition: background 0.15s ease, transform 0.05s ease;
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 6px 14px -6px color-mix(in srgb, var(--rt-primary) 60%, transparent);
+  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
 }
-.btn-primary:hover { background: color-mix(in srgb, var(--rt-primary) 85%, black); }
-.btn-primary:active { transform: translateY(1px); }
-.btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-primary:hover { background: color-mix(in srgb, var(--rt-primary) 88%, black); transform: translateY(-1px); box-shadow: 0 2px 4px 0 rgb(0 0 0 / 0.06), 0 10px 20px -8px color-mix(in srgb, var(--rt-primary) 65%, transparent); }
+.btn-primary:active { transform: translateY(0); }
+.btn-primary:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 
 .btn-ghost {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1.5px solid #e2e8f0;
   color: var(--rt-ink-soft);
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.875rem;
   font-size: 0.875rem;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 .btn-ghost:hover { background: #f8fafc; border-color: #cbd5e1; }
+.btn-ghost:active { transform: translateY(1px); }
 .btn-ghost:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Tinted pill chip for the dashboard quick actions — the tint comes from
+   the chip's own brand colour (--chip), so the colour is decorative, not a
+   status signal. */
+.quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.625rem 1rem;
+  border-radius: 9999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--rt-ink);
+  background: color-mix(in srgb, var(--chip, var(--rt-blue)) 12%, white);
+  border: 1.5px solid color-mix(in srgb, var(--chip, var(--rt-blue)) 32%, white);
+  box-shadow: 0 1px 2px 0 rgb(24 34 56 / 0.06), 0 6px 14px -8px color-mix(in srgb, var(--chip, var(--rt-blue)) 55%, transparent);
+  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+}
+.quick-chip:hover { background: color-mix(in srgb, var(--chip, var(--rt-blue)) 20%, white); transform: translateY(-1px); box-shadow: 0 2px 4px 0 rgb(24 34 56 / 0.06), 0 10px 20px -8px color-mix(in srgb, var(--chip, var(--rt-blue)) 60%, transparent); }
+.quick-chip:active { transform: translateY(0); }
 
 .badge-dot::before {
   content: '';
@@ -198,7 +304,7 @@ h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.01em; }
   align-items: center;
   gap: 0.5rem;
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
   padding: 0.25rem 0.625rem;
   border-radius: 9999px;
   background: #f1f5f9;
@@ -212,7 +318,7 @@ h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.01em; }
 /* Decorative top border for cards/sections — colour set via inline
    `--accent-color`, purely a brand touch (not a status signal). */
 .card-accent-top {
-  border-top: 3px solid var(--accent-color, var(--rt-blue));
+  border-top: 4px solid var(--accent-color, var(--rt-blue));
 }
 
 /* Thin progress bar used for curriculum completion — neutral track, brand

@@ -193,7 +193,7 @@ export default function Reports() {
 
   return (
     <div>
-      <PageHeader title="Reports" subtitle={`${appliedPeriod.from} → ${appliedPeriod.to}`} accent="yellow" />
+      <PageHeader title="Reports" subtitle={`${appliedPeriod.from} → ${appliedPeriod.to}`} accent="yellow" eyebrow="Centre reports" />
 
       <div className="flex flex-wrap items-end gap-2 mb-6">
         <label className="text-sm">

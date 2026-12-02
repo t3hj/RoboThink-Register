@@ -286,6 +286,7 @@ export default function ManagementDashboard() {
         title="Management dashboard"
         subtitle={`${activeBrand === 'robothink' ? 'RoboThink' : 'Creative IQ'} · ${isAllCentres ? 'All centres' : (selectedCentre?.name ?? 'Working centre')}`}
         accent="blue"
+        eyebrow="Overview"
         actions={
           <button className="btn-ghost" onClick={() => void load()}>
             Refresh
