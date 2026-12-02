@@ -8,8 +8,10 @@ import { PageHeader, StatCard, LoadingPanel, ErrorPanel, EmptyState, StatusBadge
 import { todayISO, addDays, formatShortDate } from '../lib/dates'
 import { parseLevelName } from '../lib/curriculum'
 import { attendancePercentage, attendanceFlag, FLAG_LABELS, rateFromSummary, summariseRange, isExpectedOnDate } from '../lib/attendanceStats'
+import { instructorProgression, STUCK_WINDOW_DAYS } from '../lib/instructorAnalytics'
+import { PROGRESS_KIND_LABELS } from '../lib/managementAnalytics'
 import { AttendanceTrendChart, lastTwelveWeekStarts, weeklyAttendancePoints } from '../components/AnalyticsCharts'
-import type { Attendance, Student, StudentProgress } from '../types'
+import type { Attendance, AttendedSession, Student, StudentProgress } from '../types'
 
 export default function InstructorAnalytics() {
   const { selectedCentreId, selectedCentre, isAllCentres, loading: centresLoading, error: centresError, refresh: refreshCentres } = useCentres()
@@ -24,6 +26,7 @@ export default function InstructorAnalytics() {
   const [todayAttendance, setTodayAttendance] = useState<Attendance[]>([])
   const [weekAttendance, setWeekAttendance] = useState<Attendance[]>([])
   const [trendAttendance, setTrendAttendance] = useState<Attendance[]>([])
+  const [recentSessions, setRecentSessions] = useState<Pick<AttendedSession, 'id' | 'student_id' | 'date' | 'outcome'>[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -35,6 +38,8 @@ export default function InstructorAnalytics() {
   const weekStart = addDays(today, -6)
   const weekStarts = useMemo(() => lastTwelveWeekStarts(today), [today])
   const trendStart = weekStarts[0]
+  // Attended sessions for the stuck check: the last four weeks only.
+  const stuckStart = addDays(today, -STUCK_WINDOW_DAYS)
 
   const load = useCallback(async () => {
     if (centresLoading || centresError || (!selectedCentreId && !isAllCentres)) return
@@ -65,13 +70,16 @@ export default function InstructorAnalytics() {
       const query = supabase.from('attendance').select('*').in('student_id', batch).gte('date', trendStart).lte('date', today).order('id')
       return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
     }
-    const [progressRes, trendRes] = await Promise.all([
+    const [progressRes, trendRes, sessionsRes] = await Promise.all([
       queryInBatches(ids, (batch) => supabase.from('student_progress').select('*').in('student_id', batch).order('student_id')),
       queryInBatches(ids, attendanceFor),
+      queryInBatches(ids, (batch) =>
+        supabase.from('attended_sessions').select('id,student_id,date,outcome').in('student_id', batch).gte('date', stuckStart).order('date'),
+      ),
     ])
     if (!isCurrent()) return
-    if (progressRes.error || trendRes.error) {
-      setError(progressRes.error?.message ?? trendRes.error?.message ?? 'Unable to load analytics')
+    if (progressRes.error || trendRes.error || sessionsRes.error) {
+      setError(progressRes.error?.message ?? trendRes.error?.message ?? sessionsRes.error?.message ?? 'Unable to load analytics')
       setLoading(false)
       return
     }
@@ -81,8 +89,9 @@ export default function InstructorAnalytics() {
     setTodayAttendance(marks.filter(row => row.date === today))
     setWeekAttendance(marks.filter(row => row.date >= weekStart))
     setTrendAttendance(marks)
+    setRecentSessions((sessionsRes.data ?? []) as Pick<AttendedSession, 'id' | 'student_id' | 'date' | 'outcome'>[])
     setLoading(false)
-  }, [today, weekStart, trendStart, activeBrand, selectedCentreId, isAllCentres, centresLoading, centresError])
+  }, [today, weekStart, trendStart, stuckStart, activeBrand, selectedCentreId, isAllCentres, centresLoading, centresError])
 
   useEffect(() => {
     void load()
@@ -162,6 +171,26 @@ export default function InstructorAnalytics() {
       .sort((a, b) => priority[a.flag] - priority[b.flag] || a.student.full_name.localeCompare(b.student.full_name))
   }, [students, trendAttendance, today])
 
+  // Progression for this centre: stages, assessment/remediation, stuck
+  // students, and the attendance rate per programme — all from the rows
+  // already loaded above, plus the last four weeks of sessions.
+  const progression = useMemo(
+    () =>
+      instructorProgression({
+        students,
+        progress,
+        attendance: trendAttendance,
+        sessions: recentSessions,
+        from: trendStart,
+        today,
+      }),
+    [students, progress, trendAttendance, recentSessions, trendStart, today],
+  )
+  const programmeRate = useMemo(
+    () => new Map(progression.byProgramme.map((entry) => [entry.programme, entry.rate])),
+    [progression],
+  )
+
   const overview = useMemo(() => {
     const byLevel = new Map<string, number>()
     for (const s of students) {
@@ -240,6 +269,59 @@ export default function InstructorAnalytics() {
         <StatCard value={weekStats.catchUp} label="Catch-ups on the register" />
       </div>
 
+      <h2 className="text-lg font-semibold mb-3">Progression</h2>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        {progression.byKind.map(({ kind, count }) => (
+          <StatCard key={kind} value={count} label={PROGRESS_KIND_LABELS[kind]} />
+        ))}
+        {progression.byKind.length === 0 && <StatCard value="—" label="No progression on record" />}
+      </div>
+      <div className="grid md:grid-cols-2 gap-6 mb-6">
+        <section className="card p-4">
+          <h3 className="font-semibold mb-3">At assessment or in remediation</h3>
+          {progression.inReview.length === 0 ? (
+            <p className="text-sm text-slate-600">Nobody is at assessment or in remediation right now.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {progression.inReview.map(({ student, kind, levelName, lessonNumber }) => (
+                <li key={student.id} className="py-2 text-sm flex items-center justify-between gap-3">
+                  <Link to={`/students/${student.id}`} className="font-medium hover:underline truncate">
+                    {student.full_name}
+                  </Link>
+                  <span className="text-slate-600 shrink-0">
+                    {levelName ?? 'Unknown level'}
+                    {lessonNumber != null ? ` · Lesson ${lessonNumber}` : ''} ·{' '}
+                    {kind === 'assessment' ? 'Assessment' : 'Remediation'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="card p-4">
+          <h3 className="font-semibold mb-3">Stuck — attending, no lesson finished in 4 weeks</h3>
+          <p className="text-xs text-slate-600 mb-2">
+            Attended in the last 4 weeks but no completed session in that time. Worth a look before the next lesson.
+          </p>
+          {progression.stuck.length === 0 ? (
+            <p className="text-sm text-slate-600">Nobody is stuck right now.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {progression.stuck.map(({ student, lastAttended }) => (
+                <li key={student.id} className="py-2 text-sm flex items-center justify-between gap-3">
+                  <Link to={`/students/${student.id}`} className="font-medium hover:underline truncate">
+                    {student.full_name}
+                  </Link>
+                  <span className="text-slate-600 shrink-0">
+                    {lastAttended ? `last here ${formatShortDate(lastAttended)}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
       <div className="grid md:grid-cols-2 gap-6 mb-6">
         <section className="card p-4">
           <h3 className="font-semibold mb-3">Student overview</h3>
@@ -250,11 +332,19 @@ export default function InstructorAnalytics() {
           </dl>
           <div className="mt-3 pt-3 border-t border-slate-100">
             <div className="text-xs uppercase text-slate-600 mb-1.5">By programme</div>
-            {overview.byLevel.map(([name, count]) => (
-              <div key={name} className="flex justify-between text-sm py-0.5">
-                <span>{name}</span><span className="font-medium">{count}</span>
-              </div>
-            ))}
+            {overview.byLevel.map(([name, count]) => {
+              const rate = programmeRate.get(name)
+              return (
+                <div key={name} className="flex justify-between text-sm py-0.5">
+                  <span>{name}</span>
+                  <span className="font-medium">
+                    {count}
+                    {rate != null ? ` · ${rate}% attendance` : ''}
+                  </span>
+                </div>
+              )
+            })}
+            <p className="text-xs text-slate-600 mt-2">Attendance % is the last 12 weeks, after make-ups.</p>
           </div>
         </section>
 

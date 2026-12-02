@@ -3,7 +3,7 @@ import { managementAnalytics, mondayOf, type ManagementData } from '../src/lib/m
 import { addDays } from '../src/lib/dates'
 import { attendancePercentage, classifyAttendance } from '../src/lib/attendanceStats'
 import { weeklyAttendancePoints } from '../src/components/AnalyticsCharts'
-import type { Attendance, Student, TermTimeFollowup } from '../src/types'
+import type { Attendance, Student, StudentProgress, TermTimeFollowup } from '../src/types'
 
 const today = '2026-11-17'
 const student = (id = 'a', extra: Partial<Student> = {}) =>
@@ -201,5 +201,65 @@ describe('management attendance lists and totals', () => {
       attendance: [mark('2026-10-25')],
     })
     expect(calc(data).concerns).toHaveLength(0)
+  })
+})
+
+describe('lesson progression', () => {
+  const session = (
+    id: string,
+    date: string,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id,
+    student_id: 'a',
+    date,
+    session_number: 1,
+    outcome: 'completed' as const,
+    actual_lesson_id: id,
+    ...extra,
+  })
+  it('counts each completed lesson once, on its earliest finish, per week', () => {
+    const stats = calc(
+      base({
+        sessions: [
+          session('l1', '2026-11-16'),
+          session('l1', '2026-11-17'),
+          session('l2', '2026-11-09'),
+          session('l3', '2026-11-10', { outcome: 'not_finished' }),
+          session('l4', '2026-11-16', { project_id: 'p1' }),
+          session('l5', '2026-11-16', { remediation_title: 'Catch up' }),
+          session('l6', '2026-11-16', { actual_lesson_id: null }),
+          session('l7', '2026-11-18'),
+        ],
+      }),
+    )
+    expect(stats.progression.byWeek).toHaveLength(12)
+    expect(stats.progression.byWeek[0].weekStart).toBe('2026-08-31')
+    expect(stats.progression.byWeek[11]).toEqual({ weekStart: '2026-11-16', completed: 1 })
+    expect(stats.progression.byWeek[10]).toEqual({ weekStart: '2026-11-09', completed: 1 })
+    expect(stats.progression.byWeek.reduce((total, week) => total + week.completed, 0)).toBe(2)
+  })
+  it('groups active students by progression stage and counts those without a row', () => {
+    const stats = calc(
+      base({
+        students: [student('a'), student('b'), student('c', { active: false }), student('d')],
+        progress: [
+          { student_id: 'a', current_kind: 'normal' },
+          { student_id: 'b', current_kind: 'assessment' },
+          { student_id: 'c', current_kind: 'complete' },
+        ] as StudentProgress[],
+      }),
+    )
+    expect(stats.progression.byKind).toEqual([
+      { kind: 'normal', count: 1 },
+      { kind: 'assessment', count: 1 },
+    ])
+    expect(stats.progression.withoutProgress).toBe(1)
+  })
+  it('reports no progression when nothing is loaded', () => {
+    const stats = calc(base())
+    expect(stats.progression.byKind).toEqual([])
+    expect(stats.progression.withoutProgress).toBe(1)
+    expect(stats.progression.byWeek.every((week) => week.completed === 0)).toBe(true)
   })
 })

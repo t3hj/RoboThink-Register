@@ -5,7 +5,7 @@
 // working centre and never see another centre's rows.
 import { supabase } from './supabaseClient'
 import { addDays } from './dates'
-import type { CreativeWeek, CreativeWeekLevel, CreativeWeekNote, CreativeWeekVote, CreativeWeekWinner, CreativeWeekWinnerDecision, Student, StudentProgress } from '../types'
+import type { Attendance, CreativeWeek, CreativeWeekLevel, CreativeWeekNote, CreativeWeekVote, CreativeWeekWinner, CreativeWeekWinnerDecision, Student, StudentProgress } from '../types'
 import { fetchAllRows, queryInBatches } from './pagination'
 
 export async function loadCreativeWeeks(): Promise<{ weeks: CreativeWeek[]; error: string | null }> {
@@ -176,4 +176,23 @@ export async function loadCreativeWeekCentreStudents(
   )
   if (error) return { students: [], error: error.message }
   return { students: (data ?? []) as Student[], error: null }
+}
+
+/** Creative Week attendance marks for a centre across a week — the
+ *  numbers behind the weekly summary. Bounded to the seven days. */
+export async function loadCreativeWeekAttendance(
+  centreId: string,
+  startDate: string,
+  endDate: string,
+): Promise<{ marks: Pick<Attendance, 'student_id' | 'date' | 'status'>[]; error: string | null }> {
+  const { data, error } = await supabase
+    .from('attendance')
+    .select('student_id,date,status')
+    .eq('centre_id', centreId)
+    .eq('session_type', 'creative_week')
+    .gte('date', startDate)
+    .lte('date', endDate)
+    .in('status', ['Arrived', 'Completed'])
+  if (error) return { marks: [], error: error.message }
+  return { marks: (data ?? []) as Pick<Attendance, 'student_id' | 'date' | 'status'>[], error: null }
 }
