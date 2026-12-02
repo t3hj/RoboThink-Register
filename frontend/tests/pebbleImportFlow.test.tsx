@@ -26,12 +26,16 @@ beforeEach(() => {
   mock.notify.mockReset()
 })
 afterEach(async () => { if (renderer) await act(async () => renderer.unmount()) })
-it('requires a session time before writing any students', async () => {
+it('imports without a session and adds no schedules', async () => {
   mock.read.mockResolvedValue([['child', 'ticket'], ['Ada Example', 'Full Term Ticket']])
   await mountAndRead()
-  expect(importButton().props.disabled).toBe(true)
+  expect(importButton().props.disabled).toBe(false)
   await act(async () => importButton().props.onClick())
-  expect(mock.insert).not.toHaveBeenCalled()
+  expect(mock.insert).toHaveBeenCalledTimes(1)
+  expect(mock.insert.mock.calls[0][0][0]).toMatchObject({ full_name: 'Ada Example', date_joined: expect.any(String) })
+  expect(mock.schedules).not.toHaveBeenCalled()
+  const lines = renderer.root.findAllByType('li').map((li) => li.children.join('')).join(' ')
+  expect(lines).toContain('No weekly session was chosen')
 })
 it('shows a recoverable lookup error instead of checking students forever', async () => {
   mock.load.mockResolvedValueOnce({ error: { message: 'Network unavailable' } })

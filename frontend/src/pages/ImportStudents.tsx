@@ -38,8 +38,9 @@ const NO_TICKET = '(no ticket)'
 const chunk = <T,>(items: T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size))
 
 /** Admins and managers: bring a venue's students in from a Pebble register
- *  download. The file is read in the browser and never uploaded; only name,
- *  date of birth, mobile, email and ticket type are used. */
+ *  download, or from a manager's spreadsheet with the same columns. The file
+ *  is read in the browser and never uploaded; only name, date of birth,
+ *  mobile, email, ticket type, start date and parent name are used. */
 export default function ImportStudents() {
   const { activeBrand } = useBrand()
   const { activeCentres, selectedCentreId } = useCentres()
@@ -79,7 +80,7 @@ export default function ImportStudents() {
     let cancelled = false
     void fetchAllRows(() => supabase
       .from('students')
-      .select('id,full_name,date_of_birth,parent_contact,active,attendance_pattern,student_schedules(day_of_week,start_time,active)')
+      .select('id,full_name,date_of_birth,parent_contact,parent_name,date_joined,active,attendance_pattern,student_schedules(day_of_week,start_time,active)')
       .eq('centre_id', centreId)
       .order('id'))
       .then(({ data, error }) => {
@@ -91,6 +92,8 @@ export default function ImportStudents() {
             full_name: s.full_name as string,
             date_of_birth: (s.date_of_birth as string | null) ?? null,
             parent_contact: (s.parent_contact as string | null) ?? null,
+            parent_name: (s.parent_name as string | null) ?? null,
+            date_joined: (s.date_joined as string | null) ?? null,
             active: Boolean(s.active),
             attendance_pattern: s.attendance_pattern as string | null,
             slots: ((s.student_schedules as { day_of_week: string; start_time: string; active: boolean }[] | null) ?? [])
@@ -134,13 +137,14 @@ export default function ImportStudents() {
     plans.forEach((p) => c[p.action]++)
     return c
   }, [plans])
-  const fills = plans.filter((p) => p.fillDob || p.fillContact).length
+  const fills = plans.filter((p) => p.fillDob || p.fillContact || p.fillParentName || p.fillJoined).length
+  const corrections = plans.filter((p) => p.correctJoined).length
 
   const creates = plans.filter((p) => p.action === 'create')
   const tickets = Object.keys(ticketMap)
   const unmapped = creates.some((p) => ticketMap[p.row.ticket ?? NO_TICKET] === '')
-  const nothingToDo = counts.create + counts.add_session + fills === 0
-  const canImport = Boolean(parsed && !parsed.error && existing && centreId && slot?.day && slot?.time && !reading && !unmapped && !nothingToDo && !busy)
+  const nothingToDo = counts.create + counts.add_session + fills + corrections === 0
+  const canImport = Boolean(parsed && !parsed.error && existing && centreId && !reading && !unmapped && !nothingToDo && !busy)
 
   async function run() {
     if (importing.current || !canImport || !parsed || !existing) return
@@ -153,12 +157,13 @@ export default function ImportStudents() {
         full_name: p.row.name,
         brand: activeBrand,
         centre_id: centreId,
-        date_joined: todayISO(),
+        date_joined: p.row.startDate ?? todayISO(),
         subscription_id: ticketMap[p.row.ticket ?? NO_TICKET] === '' ? null : ticketMap[p.row.ticket ?? NO_TICKET],
         preferred_day: slot?.day ?? null,
         preferred_time: slot?.time ?? null,
         date_of_birth: p.row.dob,
         parent_contact: contactFor(p.row),
+        parent_name: p.row.parentName,
         active: true,
       }))
       for (const part of chunk(newRows, 50)) {
@@ -167,7 +172,7 @@ export default function ImportStudents() {
       }
       log.push(`${newRows.length} new student${newRows.length === 1 ? '' : 's'} added`)
 
-      if (slot?.time) {
+      if (slot?.day && slot?.time) {
         const slotRows = [
           ...newRows.map((r) => ({ student_id: r.id, pattern: 'EVERY_WEEK' })),
           ...plans.filter((p) => p.action === 'add_session' && p.existing).map((p) => ({ student_id: p.existing!.id, pattern: p.existing!.attendance_pattern === 'fortnightly' ? 'A' : 'EVERY_WEEK' })),
@@ -177,20 +182,25 @@ export default function ImportStudents() {
           if (error) throw new Error(`Saving sessions failed: ${error.message}. The students were added; set their sessions by editing them.`)
         }
         log.push(`${counts.add_session} extra session${counts.add_session === 1 ? '' : 's'} added to existing students`)
-      } else if (counts.add_session > 0) {
-        log.push('No session time in the file, so no sessions were added to existing students')
+      } else {
+        log.push('No weekly session was chosen, so no sessions were added — set each student’s day and time from their page afterwards.')
       }
 
       let filled = 0
-      for (const p of plans.filter((x) => x.existing && (x.fillDob || x.fillContact))) {
+      let corrected = 0
+      for (const p of plans.filter((x) => x.existing && (x.fillDob || x.fillContact || x.fillParentName || x.fillJoined || x.correctJoined))) {
         const patch: Record<string, string | null> = {}
         if (p.fillDob) patch.date_of_birth = p.row.dob
         if (p.fillContact) patch.parent_contact = contactFor(p.row)
+        if (p.fillParentName) patch.parent_name = p.row.parentName
+        if (p.fillJoined || p.correctJoined) patch.date_joined = p.row.startDate
         const { error } = await supabase.from('students').update(patch).eq('id', p.existing!.id)
         if (error) throw new Error(`Updating details failed: ${error.message}`)
-        filled++
+        if (p.fillDob || p.fillContact || p.fillParentName || p.fillJoined) filled++
+        if (p.correctJoined) corrected++
       }
       if (filled) log.push(`Missing details filled in for ${filled} existing student${filled === 1 ? '' : 's'}`)
+      if (corrected) log.push(`Date joined corrected for ${corrected} existing student${corrected === 1 ? '' : 's'}`)
       setResult(log)
       setParsed(null)
       setFileName('')
@@ -239,8 +249,8 @@ export default function ImportStudents() {
           </label>
         </div>
         <p className="text-xs text-slate-600 mt-3">
-          The file is read in your browser and is not uploaded. Only the child’s name, date of birth, mobile, email and
-          ticket type are used. Medical, SEN, photo permission, year group, marketing opt-in and everything else in the
+          The file is read in your browser and is not uploaded. Only the child’s name, date of birth, mobile, email,
+          ticket type, start date and parent name are used. Medical, SEN, photo permission, year group, marketing opt-in and everything else in the
           file is ignored.
         </p>
       </section>
@@ -252,9 +262,9 @@ export default function ImportStudents() {
       {parsed && !parsed.error && (
         <>
           <section className="card p-4 mb-5">
-            <h2 className="font-semibold mb-1">3. Check the session</h2>
+            <h2 className="font-semibold mb-1">3. Weekly session (optional)</h2>
             <p className="text-xs text-slate-600 mb-3">
-              {fileName}{parsed.meta.activity ? ` · ${parsed.meta.activity}` : ''}. Each student gets this weekly session. Correct it if the file is wrong.
+              {fileName}{parsed.meta.activity ? ` · ${parsed.meta.activity}` : ''}. Give every student in this file the same weekly session, or leave it blank if their days and times are not in the file — their sessions can be added from each student’s page afterwards.
             </p>
             <div className="grid grid-cols-2 gap-3 max-w-md">
               <label className="text-sm block">
@@ -269,7 +279,6 @@ export default function ImportStudents() {
                 <input type="time" className="w-full p-2 border border-slate-200 rounded-lg text-sm" value={time} onChange={(e) => setTime(e.target.value)} disabled={busy} />
               </label>
             </div>
-            {!slot?.time && <p className="text-xs text-amber-700 mt-2">Choose a day and start time before importing so students appear on the register.</p>}
             {parsed.ignoredColumns.length > 0 && (
               <p className="text-xs text-slate-600 mt-3">Not imported: {parsed.ignoredColumns.join(', ')}.</p>
             )}
@@ -311,6 +320,7 @@ export default function ImportStudents() {
                     <span key={k} className={`badge ${ACTION_STYLE[k]}`}>{counts[k]} {ACTION_LABEL[k].toLowerCase()}</span>
                   ))}
                   {fills > 0 && <span className="badge">{fills} with missing details to fill in</span>}
+                  {corrections > 0 && <span className="badge">{corrections} date joined to correct</span>}
                 </div>
                 <ul className="divide-y divide-slate-100 text-sm">
                   {plans.map((p) => (

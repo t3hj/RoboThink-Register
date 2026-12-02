@@ -7,7 +7,7 @@
 
 import { dayName } from './dates'
 
-export const USED_COLUMNS = ['child', 'dob', 'ticket', 'mobile', 'email'] as const
+export const USED_COLUMNS = ['child', 'dob', 'ticket', 'mobile', 'email', 'start date', 'parent name', 'parent 1 name', 'parent 2 name', 'parent 1 mobile', 'parent 2 mobile', 'parent 1 email', 'parent 2 email'] as const
 
 export interface PebbleMeta {
   activity: string | null
@@ -25,6 +25,13 @@ export interface PebbleRow {
   ticket: string | null
   mobile: string | null
   email: string | null
+  /** Parent 2 contact details, when the file has separate columns for them. */
+  mobile2: string | null
+  email2: string | null
+  /** "Parent 1 & Parent 2" when both names are present, else whichever is. */
+  parentName: string | null
+  /** The student's start date, when the file has one. */
+  startDate: string | null
   warnings: string[]
 }
 
@@ -128,8 +135,13 @@ export function parsePebbleSheet(cells: unknown[][]): PebbleParseResult {
     name: col(...NAME_HEADERS),
     dob: col('dob', 'date of birth', 'child dob', 'child date of birth', 'childs date of birth'),
     ticket: col('ticket', 'ticket type', 'ticket name'),
-    mobile: col('mobile', 'phone', 'customer mobile', 'customer phone', 'mobile number', 'customer mobile number'),
-    email: col('email', 'email address', 'customer email', 'customer email address'),
+    mobile: col('mobile', 'phone', 'customer mobile', 'customer phone', 'mobile number', 'customer mobile number', 'parent 1 mobile', 'parent 1 phone', 'parent 1 mobile number'),
+    email: col('email', 'email address', 'customer email', 'customer email address', 'parent 1 email', 'parent 1 email address'),
+    mobile2: col('parent 2 mobile', 'parent 2 phone', 'parent 2 mobile number'),
+    email2: col('parent 2 email', 'parent 2 email address'),
+    parentName1: col('parent name', 'parent 1 name'),
+    parentName2: col('parent 2 name'),
+    startDate: col('start date', 'date joined', 'joined', 'join date'),
   }
   const used = new Set(Object.values(idx).filter((i) => i >= 0))
   const ignoredColumns = cells[headerIndex].map((h) => text(h).toLowerCase()).filter((h, i) => h && !used.has(i))
@@ -153,6 +165,14 @@ export function parsePebbleSheet(cells: unknown[][]): PebbleParseResult {
     const email = idx.email >= 0 ? cleanEmail(cellRow[idx.email]) : null
     if (idx.mobile >= 0 && text(cellRow[idx.mobile]) && !mobile) warnings.push('Mobile number not understood, skipped')
     if (idx.email >= 0 && text(cellRow[idx.email]) && !email) warnings.push('Email not understood, skipped')
+    const mobile2 = idx.mobile2 >= 0 ? cleanPhone(cellRow[idx.mobile2]) : null
+    const email2 = idx.email2 >= 0 ? cleanEmail(cellRow[idx.email2]) : null
+    if (idx.mobile2 >= 0 && text(cellRow[idx.mobile2]) && !mobile2) warnings.push('Parent 2 mobile number not understood, skipped')
+    if (idx.email2 >= 0 && text(cellRow[idx.email2]) && !email2) warnings.push('Parent 2 email not understood, skipped')
+    const parentName = [idx.parentName1 >= 0 ? cleanName(cellRow[idx.parentName1]) : '', idx.parentName2 >= 0 ? cleanName(cellRow[idx.parentName2]) : ''].filter(Boolean).join(' & ') || null
+    const startDateRaw = idx.startDate >= 0 ? cellRow[idx.startDate] : null
+    const startDate = startDateRaw ? parseUkDate(startDateRaw) : null
+    if (startDateRaw && !startDate) warnings.push('Start date not understood, skipped')
     rows.push({
       rowNumber: headerIndex + offset + 2,
       name,
@@ -160,6 +180,10 @@ export function parsePebbleSheet(cells: unknown[][]): PebbleParseResult {
       ticket: idx.ticket >= 0 ? text(cellRow[idx.ticket]) || null : null,
       mobile,
       email,
+      mobile2,
+      email2,
+      parentName,
+      startDate,
       warnings,
     })
   })
@@ -168,8 +192,9 @@ export function parsePebbleSheet(cells: unknown[][]): PebbleParseResult {
   return { meta, rows, ignoredColumns, error: null }
 }
 
-/** parent_contact is one text column: "mobile · email". */
-export const contactFor = (row: Pick<PebbleRow, 'mobile' | 'email'>): string | null => [row.mobile, row.email].filter(Boolean).join(' · ') || null
+/** parent_contact is one text column: parent 1 mobile · parent 1 email · parent 2 mobile · parent 2 email. */
+export const contactFor = (row: Pick<PebbleRow, 'mobile' | 'email'> & Partial<Pick<PebbleRow, 'mobile2' | 'email2'>>): string | null =>
+  [row.mobile, row.email, row.mobile2, row.email2].filter(Boolean).join(' · ') || null
 
 export function suggestSubscriptionId(ticket: string | null, subscriptions: { id: number; name: string }[]): number | null {
   const t = (ticket ?? '').toLowerCase()
@@ -188,6 +213,8 @@ export interface ExistingStudent {
   full_name: string
   date_of_birth: string | null
   parent_contact: string | null
+  parent_name: string | null
+  date_joined: string | null
   active: boolean
   attendance_pattern?: string | null
   slots: { day: string; time: string | null }[]
@@ -201,6 +228,13 @@ export interface RowPlan {
   existing?: ExistingStudent
   fillDob: boolean
   fillContact: boolean
+  /** The file has a parent name and the student has none stored. */
+  fillParentName: boolean
+  /** The file has a start date and the student has no date joined stored. */
+  fillJoined: boolean
+  /** The file has a start date that differs from the stored date joined.
+   *  An intentional correction, shown separately from fills. */
+  correctJoined: boolean
   reason?: string
 }
 
@@ -208,8 +242,10 @@ const sameSlot = (a: { day: string; time: string | null }, b: { day: string; tim
   a.day === b.day && (a.time ?? '').slice(0, 5) === (b.time ?? '').slice(0, 5)
 
 /** Decides, for each row, whether to create a student, add a session to an
- *  existing one, or leave it alone. Never overwrites existing details: DOB and
- *  contact are only filled where the student has none. */
+ *  existing one, or leave it alone. Never overwrites existing details: DOB,
+ *  contact and parent name are only filled where the student has none. The
+ *  one exception is date joined: a start date in the file that differs from
+ *  the stored one is an intentional correction, flagged as correctJoined. */
 export function planImport(rows: PebbleRow[], existing: ExistingStudent[], slot: { day: string; time: string | null } | null): RowPlan[] {
   const byName = new Map<string, ExistingStudent[]>()
   for (const s of existing) {
@@ -222,7 +258,7 @@ export function planImport(rows: PebbleRow[], existing: ExistingStudent[], slot:
     const key = nameKey(row.name)
     const fileKey = `${key}|${row.dob ?? ''}`
     if (seen.has(fileKey) || seen.has(`${key}|`) || (!row.dob && [...seen].some((k) => k.startsWith(`${key}|`)))) {
-      return { row, action: 'duplicate_in_file', fillDob: false, fillContact: false, reason: 'Appears twice in this file' }
+      return { row, action: 'duplicate_in_file', fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false, reason: 'Appears twice in this file' }
     }
     seen.add(fileKey)
 
@@ -233,18 +269,21 @@ export function planImport(rows: PebbleRow[], existing: ExistingStudent[], slot:
       if (exact.length === 1) candidates = exact
     }
     if (candidates.length > 1) {
-      return { row, action: 'needs_attention', fillDob: false, fillContact: false, reason: 'Several students here share this name' }
+      return { row, action: 'needs_attention', fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false, reason: 'Several students here share this name' }
     }
-    if (candidates.length === 0) return { row, action: 'create', fillDob: false, fillContact: false }
+    if (candidates.length === 0) return { row, action: 'create', fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false }
 
     const match = candidates[0]
     if (!match.active) {
-      return { row, action: 'needs_attention', existing: match, fillDob: false, fillContact: false, reason: 'Matches an inactive student, so left alone' }
+      return { row, action: 'needs_attention', existing: match, fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false, reason: 'Matches an inactive student, so left alone' }
     }
     const fillDob = Boolean(row.dob && !match.date_of_birth)
     const fillContact = Boolean(contactFor(row) && !match.parent_contact)
+    const fillParentName = Boolean(row.parentName && !match.parent_name)
+    const fillJoined = Boolean(row.startDate && !match.date_joined)
+    const correctJoined = Boolean(row.startDate && match.date_joined && row.startDate !== match.date_joined)
     const hasSlot = !slot || match.slots.some((s) => sameSlot(s, slot))
-    return { row, action: hasSlot ? 'unchanged' : 'add_session', existing: match, fillDob, fillContact }
+    return { row, action: hasSlot ? 'unchanged' : 'add_session', existing: match, fillDob, fillContact, fillParentName, fillJoined, correctJoined }
   })
 }
 

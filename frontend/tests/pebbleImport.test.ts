@@ -52,6 +52,51 @@ describe('parsePebbleSheet', () => {
   })
 })
 
+describe('manager spreadsheet columns', () => {
+  it('reads start dates and parent 1/2 details', () => {
+    const p = parsePebbleSheet([
+      ['child', 'start date', 'parent 1 name', 'parent 2 name', 'parent 1 mobile', 'parent 1 email', 'parent 2 mobile', 'parent 2 email'],
+      ['Ada Example', '12/09/2024', 'Mum Example', 'Dad Example', '07700900001', 'mum@example.com', '07700900002', 'dad@example.com'],
+      ['Ben Test', '2025-01-15', 'Solo Parent', '', '', '', '', ''],
+    ])
+    expect(p.error).toBeNull()
+    expect(p.rows[0]).toMatchObject({
+      startDate: '2024-09-12',
+      parentName: 'Mum Example & Dad Example',
+      mobile: '07700900001',
+      email: 'mum@example.com',
+      mobile2: '07700900002',
+      email2: 'dad@example.com',
+    })
+    expect(contactFor(p.rows[0])).toBe('07700900001 · mum@example.com · 07700900002 · dad@example.com')
+    expect(p.rows[1]).toMatchObject({ startDate: '2025-01-15', parentName: 'Solo Parent' })
+    expect(contactFor(p.rows[1])).toBeNull()
+  })
+
+  it('accepts the parent name and date joined aliases', () => {
+    const p = parsePebbleSheet([
+      ['child', 'date joined', 'parent name', 'mobile', 'email'],
+      ['Ada Example', '01/03/2024', 'Mum Example', '07700900001', 'mum@example.com'],
+    ])
+    expect(p.rows[0]).toMatchObject({ startDate: '2024-03-01', parentName: 'Mum Example' })
+  })
+
+  it('warns on a start date it cannot read instead of failing the file', () => {
+    const p = parsePebbleSheet([
+      ['child', 'start date'],
+      ['Ada Example', 'not a date'],
+    ])
+    expect(p.error).toBeNull()
+    expect(p.rows[0].startDate).toBeNull()
+    expect(p.rows[0].warnings).toContain('Start date not understood, skipped')
+  })
+
+  it('combines only the parent contacts that are present', () => {
+    expect(contactFor({ mobile: null, email: null, mobile2: '07700900002', email2: null })).toBe('07700900002')
+    expect(contactFor({ mobile: '07700900001', email: null })).toBe('07700900001')
+  })
+})
+
 describe('helpers', () => {
   it('parses UK dates strictly', () => {
     expect(parseUkDate('5/8/2016')).toBe('2016-08-05')
@@ -82,9 +127,9 @@ describe('helpers', () => {
 describe('planImport', () => {
   const slot = { day: 'Tuesday', time: '15:15' }
   const student = (over: Partial<ExistingStudent> & { full_name: string }): ExistingStudent => ({
-    id: over.full_name, date_of_birth: null, parent_contact: null, active: true, slots: [], ...over,
+    id: over.full_name, date_of_birth: null, parent_contact: null, parent_name: null, date_joined: null, active: true, slots: [], ...over,
   })
-  const r = (name: string, dob: string | null = null) => ({ rowNumber: 1, name, dob, ticket: null, mobile: '07700900001', email: null, warnings: [] })
+  const r = (name: string, dob: string | null = null) => ({ rowNumber: 1, name, dob, ticket: null, mobile: '07700900001', email: null, mobile2: null, email2: null, parentName: null, startDate: null, warnings: [] })
 
   it('creates students that do not exist yet', () => {
     expect(planImport([r('New Kid')], [], slot)[0].action).toBe('create')
@@ -107,6 +152,34 @@ describe('planImport', () => {
     const plan = planImport([r('Ada Example', '2016-08-05')], [student({ full_name: 'Ada Example', date_of_birth: '2016-08-05', parent_contact: 'old', slots: [{ day: 'Tuesday', time: '15:15' }] })], slot)[0]
     expect(plan.fillDob).toBe(false)
     expect(plan.fillContact).toBe(false)
+  })
+
+  it('fills a missing parent name but never overwrites one', () => {
+    const row = { ...r('Ada Example'), parentName: 'Mum Example' }
+    const plan = planImport([row], [student({ full_name: 'Ada Example', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot)[0]
+    expect(plan.action).toBe('unchanged')
+    expect(plan.fillParentName).toBe(true)
+    const kept = planImport([row], [student({ full_name: 'Ada Example', parent_name: 'Someone Else', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot)[0]
+    expect(kept.fillParentName).toBe(false)
+  })
+
+  it('fills a missing date joined and corrects a different one', () => {
+    const row = { ...r('Ada Example'), startDate: '2024-09-12' }
+    const missing = planImport([row], [student({ full_name: 'Ada Example', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot)[0]
+    expect(missing.fillJoined).toBe(true)
+    expect(missing.correctJoined).toBe(false)
+    const wrong = planImport([row], [student({ full_name: 'Ada Example', date_joined: '2026-09-01', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot)[0]
+    expect(wrong.fillJoined).toBe(false)
+    expect(wrong.correctJoined).toBe(true)
+    const right = planImport([row], [student({ full_name: 'Ada Example', date_joined: '2024-09-12', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot)[0]
+    expect(right.fillJoined).toBe(false)
+    expect(right.correctJoined).toBe(false)
+  })
+
+  it('does not flag a correction when the file has no start date', () => {
+    const plan = planImport([r('Ada Example')], [student({ full_name: 'Ada Example', date_joined: '2024-09-12', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot)[0]
+    expect(plan.fillJoined).toBe(false)
+    expect(plan.correctJoined).toBe(false)
   })
 
   it('treats a different birth date as a different child', () => {

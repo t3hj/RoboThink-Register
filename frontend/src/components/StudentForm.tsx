@@ -32,7 +32,9 @@ export default function StudentForm({ student, prefill, onClose, onSaved }: Prop
   const isEdit = Boolean(student)
 
   const [fullName, setFullName] = useState(student?.full_name ?? prefill?.payload.full_name ?? '')
-  const [joined, setJoined] = useState(student?.date_joined ?? todayISO())
+  // New students default to today; editing a student with no stored date
+  // leaves the field blank instead of falsely stamping today on save.
+  const [joined, setJoined] = useState(student ? (student.date_joined ?? '') : todayISO())
   const [slots, setSlots] = useState<SlotInput[]>(() =>
     prefill && prefill.payload.slots.length > 0 ? prefill.payload.slots.map((x) => ({ day: x.day, time: x.time })) : initialSlots(student),
   )
