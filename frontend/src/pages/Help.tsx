@@ -137,7 +137,7 @@ export default function Help() {
 
   return (
     <div>
-      <PageHeader title="Help & guides" subtitle="Quick how-tos for everyday tasks" accent="red" />
+      <PageHeader title="Help & guides" subtitle="Quick how-tos for everyday tasks" accent="red" eyebrow="Guides" />
 
       <nav aria-label="Guides" className="card p-3 mb-5 flex flex-wrap gap-2">
         {GUIDES.map((g) => (

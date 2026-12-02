@@ -54,7 +54,7 @@ export default function Curriculum() {
 
   return (
     <div>
-      <PageHeader title="Curriculum" subtitle={`${totalLessons} lessons across ${levels.length} terms/levels`} accent="red" />
+      <PageHeader title="Curriculum" subtitle={`${totalLessons} lessons across ${levels.length} terms/levels`} accent="red" eyebrow="Lesson plans" />
 
       {levels.length === 0 ? (
         <EmptyState title="No curriculum levels found" hint="Add levels and lessons to the database to see them here." />

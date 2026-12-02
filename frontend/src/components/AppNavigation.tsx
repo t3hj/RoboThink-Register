@@ -31,7 +31,7 @@ export default function AppNavigation({ items, onPrefetchRoute }: { items: { to:
             {menuOpen ? 'Close menu' : 'Menu'}
           </button>
         </div>
-        <p className="hidden lg:block text-[0.6875rem] font-display font-bold uppercase tracking-wider text-slate-500 -mt-2 mb-3">Register &amp; Progress</p>
+        <p className="eyebrow hidden lg:block -mt-2 mb-3">Register &amp; Progress</p>
 
         {/* Centre context stays visible even when the mobile menu is closed. */}
         {!loading && !error && (activeCentres.length > 0 || assignedCentres.length > 0) && (
@@ -47,7 +47,11 @@ export default function AppNavigation({ items, onPrefetchRoute }: { items: { to:
 
         <div id="application-menu" className={menuOpen ? 'mt-3 lg:mt-0' : 'hidden lg:block'}>
           <BrandSwitcher />
-          {activeBrand === 'robothink' && <MascotCrew className="hidden lg:grid mb-4 pb-3 border-b border-slate-100" />}
+          {activeBrand === 'robothink' && (
+            <div className="hidden lg:block mb-4 rounded-xl p-3" style={{ background: 'color-mix(in srgb, var(--rt-yellow) 12%, white)', border: '1px solid color-mix(in srgb, var(--rt-yellow) 28%, white)' }}>
+              <MascotCrew portraitClassName="w-9 h-9 mx-auto" />
+            </div>
+          )}
           <nav className="flex flex-col gap-1.5" aria-label="Main navigation">
             {items.map((item, index) => (
               <NavLink key={item.to} to={item.to} end={item.end} onClick={closeMenu} onMouseEnter={() => onPrefetchRoute?.(item.to)} onFocus={() => onPrefetchRoute?.(item.to)} className="nav-link">
@@ -56,7 +60,7 @@ export default function AppNavigation({ items, onPrefetchRoute }: { items: { to:
               </NavLink>
             ))}
           </nav>
-          <div className="mt-4 rounded-xl bg-slate-50 border border-slate-100 p-3">
+          <div className="mt-4 rounded-xl p-3" style={{ background: 'color-mix(in srgb, var(--rt-blue) 9%, white)', border: '1px solid color-mix(in srgb, var(--rt-blue) 22%, white)' }}>
             <div className="text-sm font-semibold break-words">{profile?.name ?? 'Signed in'}</div>
             <div className="text-xs text-slate-600 capitalize mb-2">{profile?.role ?? 'staff'}</div>
             <button onClick={() => void signOut()} className="btn-ghost w-full text-sm">Sign out</button>

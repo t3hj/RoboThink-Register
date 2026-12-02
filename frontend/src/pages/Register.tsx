@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabaseClient'
 import { fetchAllRows, queryInBatches } from '../lib/pagination'
 import { invalidateDashboardCache } from '../lib/dashboardCache'
 import { PageHeader, LoadingPanel, ErrorPanel, EmptyState, SubscriptionBadge } from '../components/ui'
+import { RobotBadge } from '../components/RobotArt'
 import LessonsToday from '../components/LessonsToday'
 import { isRemediationDue } from '../lib/assessment'
 import FeedbackControl from '../components/FeedbackControl'
@@ -47,6 +48,16 @@ import type {
   StudentProgress,
   StudentProject,
 } from '../types'
+
+/** Initial-avatar tints cycle through the four brand colours so the
+ *  register reads as a set of distinct students, not a blue grid.
+ *  Decorative only — never a status signal. */
+const AVATAR_TINTS = [
+  { bg: 'var(--rt-blue-tint)', fg: 'var(--rt-link)' },
+  { bg: 'var(--rt-green-tint)', fg: 'var(--rt-green)' },
+  { bg: 'var(--rt-yellow-tint)', fg: '#8a6d00' },
+  { bg: 'var(--rt-red-tint)', fg: 'var(--rt-red)' },
+] as const
 
 interface RosterEntry extends Student {
   attendance: Attendance | null
@@ -459,6 +470,8 @@ export default function Register() {
         title="Register"
         subtitle={`${formatDisplayDate(date)} · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Centre unavailable'}${isHistorical ? ' · Historical' : isFuture ? ' · Upcoming' : ''}`}
         accent="green"
+        eyebrow="Daily register"
+        mascot={<RobotBadge className="w-16 h-16" />}
         actions={<button className="btn-primary" onClick={() => setShowAdd(true)}>+ Add to register</button>}
       />
 
@@ -623,11 +636,13 @@ export default function Register() {
         <div className="flex flex-col gap-4">
           {timeGroups.map(([time, entries]) => (
             <div key={time || 'no-time'} className={entries.some((student) => visibleIds.has(student.id)) ? '' : 'hidden'}>
-              <h3 className="text-base font-bold text-slate-700 mb-2 px-1">
-                {formatTime12h(time)} <span className="text-slate-500 font-semibold text-sm">· {entries.filter((student) => visibleIds.has(student.id)).length} shown</span>
-              </h3>
+              <div className="section-head mb-2 px-1">
+                <h3 className="font-display font-extrabold text-lg text-slate-700">{formatTime12h(time)}</h3>
+                <span className="badge">{entries.filter((student) => visibleIds.has(student.id)).length} shown</span>
+              </div>
               <div className="card divide-y divide-slate-100">
-                {entries.map((s) => {
+                {entries.map((s, index) => {
+                  const avatarTint = AVATAR_TINTS[index % AVATAR_TINTS.length]
                   const sessionFeedbackMap = new Map(
                     (feedbackByStudent.get(s.id) ?? [])
                       .filter((f) => f.attended_session_id)
@@ -635,7 +650,7 @@ export default function Register() {
                   )
                   const expected = expectedLessons.get(s.id)
                   return (
-                    <div key={s.id} className={visibleIds.has(s.id) ? "p-3 sm:p-4 flex flex-col gap-3" : "hidden"}>
+                    <div key={s.id} className={visibleIds.has(s.id) ? "row-hover p-3 sm:p-4 flex flex-col gap-3" : "hidden"}>
                       <div className="flex flex-col sm:flex-row sm:items-start gap-3">
                         <div className="flex items-center gap-3 flex-1 min-w-0">
                           <input
@@ -645,7 +660,7 @@ export default function Register() {
                             onChange={() => toggleSelected(s.id)}
                             aria-label={`Select ${s.full_name}`}
                           />
-                          <div className="w-10 h-10 rounded-xl bg-[color:var(--rt-blue-tint)] text-[color:var(--rt-link)] flex items-center justify-center text-sm font-bold shrink-0">
+                          <div className="w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold shrink-0 shadow-sm" style={{ background: avatarTint.bg, color: avatarTint.fg }}>
                             {s.full_name.split(' ').map((n) => n[0]).slice(0, 2).join('')}
                           </div>
                           <div className="min-w-0">

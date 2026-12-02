@@ -304,7 +304,7 @@ export default function CreativeWeekPage() {
   if (activeBrand !== 'robothink') {
     return (
       <div>
-        <PageHeader title="Creative Week" subtitle="Themed weeks, winners and notes" accent="green" />
+        <PageHeader title="Creative Week" subtitle="Themed weeks, winners and notes" accent="green" eyebrow="Themed week" />
         <EmptyState title="Creative Week is a RoboThink thing" hint="Switch to the RoboThink brand to set up a week, vote for winners and write notes." />
       </div>
     )
@@ -316,7 +316,7 @@ export default function CreativeWeekPage() {
   if (isAllCentres) {
     return (
       <div>
-        <PageHeader title="Creative Week" subtitle="Themed weeks, winners and notes" accent="green" />
+        <PageHeader title="Creative Week" subtitle="Themed weeks, winners and notes" accent="green" eyebrow="Themed week" />
         <EmptyState title="Choose a working centre first" hint="Winners are decided per centre, so pick one from the Working centre list in the sidebar." />
       </div>
     )
@@ -333,6 +333,7 @@ export default function CreativeWeekPage() {
         title="Creative Week"
         subtitle={selectedWeek ? `${selectedWeek.theme} · ${formatDisplayDate(selectedWeek.start_date)} – ${formatDisplayDate(selectedWeek.end_date)} · ${selectedCentre?.name ?? 'Working centre'}` : 'Themed weeks, winners and notes'}
         accent="green"
+        eyebrow="Themed week"
       />
 
       {weeks.length === 0 && role !== 'admin' && (

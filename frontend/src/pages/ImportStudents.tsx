@@ -209,7 +209,7 @@ export default function ImportStudents() {
 
   return (
     <div>
-      <PageHeader title="Import students from Pebble" subtitle="Upload a register download to add a venue's students in one go" accent="green" />
+      <PageHeader title="Import students from Pebble" subtitle="Upload a register download to add a venue's students in one go" accent="green" eyebrow="Bulk add" />
 
       {result && (
         <section className="card p-4 mb-5" role="status">

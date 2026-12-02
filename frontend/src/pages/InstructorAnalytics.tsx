@@ -219,7 +219,7 @@ export default function InstructorAnalytics() {
 
   return (
     <div>
-      <PageHeader title="Analytics" subtitle={`Instructor view — today, this week, and individual students · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Working centre'}`} accent="green" />
+      <PageHeader title="Analytics" subtitle={`Instructor view — today, this week, and individual students · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Working centre'}`} accent="green" eyebrow="Insights" />
 
       <h2 className="text-lg font-semibold mb-3">Attendance and follow-up · Last 12 weeks</h2>
       <div className="grid lg:grid-cols-2 gap-6 mb-6">

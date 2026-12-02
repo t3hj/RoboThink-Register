@@ -99,6 +99,7 @@ export default function Students() {
         title="Students"
         subtitle={`${visible.length} of ${rows.length} shown · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Centre unavailable'}`}
         accent="green"
+        eyebrow="Student progress"
         actions={
           role === 'admin' || role === 'management' ? (
             <button className="btn-primary" onClick={() => setShowForm(true)}>
