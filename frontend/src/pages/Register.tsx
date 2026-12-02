@@ -471,7 +471,7 @@ export default function Register() {
         subtitle={`${formatDisplayDate(date)} · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Centre unavailable'}${isHistorical ? ' · Historical' : isFuture ? ' · Upcoming' : ''}`}
         accent="green"
         eyebrow="Daily register"
-        mascot={<RobotBadge className="w-16 h-16" />}
+        mascot={<RobotBadge className="w-12 h-12 sm:w-16 sm:h-16" />}
         actions={<button className="btn-primary" onClick={() => setShowAdd(true)}>+ Add to register</button>}
       />
 
