@@ -129,7 +129,7 @@ export function PageHeader({
         {subtitle && <div className="text-[0.9375rem] text-slate-600 mt-1">{subtitle}</div>}
         {actions && <div className="flex items-center gap-2 flex-wrap mt-4">{actions}</div>}
       </div>
-      {mascot && <div className="hidden sm:block shrink-0">{mascot}</div>}
+      {mascot && <div className="shrink-0 self-end sm:self-auto">{mascot}</div>}
     </div>
   )
 }

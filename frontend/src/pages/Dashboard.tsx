@@ -336,7 +336,7 @@ export default function Dashboard() {
         subtitle={`${formatDisplayDate(today)} · ${isAllCentres ? 'All centres' : selectedCentre?.name ?? 'Working centre'}`}
         accent="yellow"
         eyebrow="RoboThink Register"
-        mascot={<RobotWave className="w-20 h-20" />}
+        mascot={<RobotWave className="w-12 h-12 sm:w-20 sm:h-20" />}
         actions={
           <Link to="/register" className="btn-primary">
             Take Register
