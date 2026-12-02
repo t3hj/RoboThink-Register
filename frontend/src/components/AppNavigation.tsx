@@ -47,7 +47,7 @@ export default function AppNavigation({ items, onPrefetchRoute }: { items: { to:
 
         <div id="application-menu" className={menuOpen ? 'mt-3 lg:mt-0' : 'hidden lg:block'}>
           <BrandSwitcher />
-          {activeBrand === 'robothink' && <MascotCrew className="hidden lg:block mb-4 pb-3 border-b border-slate-100" />}
+          {activeBrand === 'robothink' && <MascotCrew className="hidden lg:grid mb-4 pb-3 border-b border-slate-100" />}
           <nav className="flex flex-col gap-1.5" aria-label="Main navigation">
             {items.map((item, index) => (
               <NavLink key={item.to} to={item.to} end={item.end} onClick={closeMenu} onMouseEnter={() => onPrefetchRoute?.(item.to)} onFocus={() => onPrefetchRoute?.(item.to)} className="nav-link">

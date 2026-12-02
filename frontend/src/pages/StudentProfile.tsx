@@ -471,7 +471,7 @@ export default function StudentProfile() {
           {outstandingFeedback.map((f) => (
             <div key={f.id} className="card card-accent-top p-3 flex items-center justify-between gap-3 flex-wrap" style={{ ['--accent-color' as string]: 'var(--rt-red)' }}>
               <span className="text-sm">
-                <span aria-hidden>📝</span> Outstanding feedback for Lesson {f.lesson_records?.lesson_number ?? '—'}
+                Outstanding feedback for Lesson {f.lesson_records?.lesson_number ?? '—'}
                 {f.lesson_records?.date ? ` (${formatShortDate(f.lesson_records.date)})` : ''}
               </span>
               <FeedbackControl feedbackId={f.id} status={f.status} studentName={student.full_name} onChanged={() => void load()} variant="full" />
