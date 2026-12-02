@@ -87,6 +87,40 @@ describe('analytics working-centre scope', () => {
     expect(callsFor('attendance')[0].filters).toContainEqual({ method: 'in', column: 'student_id', value: ['a'] })
     expect(callsFor('attendance')[0].filters).toContainEqual({ method: 'eq', column: 'centre_id', value: 'a' })
   })
+  it('shows progression stages, the stuck list and the per-programme rate', async () => {
+    backend.tables.students = ['a', 'b'].map((id) => ({
+      id,
+      full_name: `Student ${id.toUpperCase()}`,
+      centre_id: 'a',
+      brand: 'robothink',
+      active: true,
+      preferred_day: 'Thursday',
+      preferred_time: '16:00',
+      current_lesson_id: 'lesson',
+      date_joined: '2026-10-01',
+      student_schedules: [],
+    }))
+    backend.tables.attendance = [
+      { id: 'att-a', student_id: 'a', centre_id: 'a', date: '2026-10-29', status: 'Arrived', session_type: 'regular' },
+      { id: 'att-b', student_id: 'b', centre_id: 'a', date: '2026-10-29', status: 'Arrived', session_type: 'regular' },
+      { id: 'att-b-old', student_id: 'b', centre_id: 'a', date: '2026-10-22', status: 'Absent', session_type: 'regular' },
+    ]
+    backend.tables.student_progress = [
+      { student_id: 'a', full_name: 'Student A', level_name: 'Engineer - Term 1', current_kind: 'assessment', current_lesson_number: 12 },
+      { student_id: 'b', full_name: 'Student B', level_name: 'Engineer - Term 1', current_kind: 'normal', current_lesson_number: 5 },
+    ]
+    backend.tables.attended_sessions = [
+      { id: 's-b', student_id: 'b', date: '2026-10-28', outcome: 'completed' },
+    ]
+    await mount()
+    expect(statistic('At assessment')).toBe(1)
+    expect(statistic('In lessons')).toBe(1)
+    // Two attended of three marked sessions in the Engineer programme.
+    expect(JSON.stringify(renderer.toJSON())).toContain('67% attendance')
+    const stuckHeading = renderer.root.findAllByType('h3').find((node) => node.children.join('').startsWith('Stuck'))!
+    expect(stuckHeading.parent!.findAllByType('a').map((link) => link.children.join(''))).toContain('Student A')
+    expect(stuckHeading.parent!.findAllByType('a').map((link) => link.children.join(''))).not.toContain('Student B')
+  })
   it('combines centres in the active brand for All centres without mixing brands', async () => {
     backend.centreId = null; backend.isAllCentres = true
     await mount()

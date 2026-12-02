@@ -1,10 +1,20 @@
-import type { Attendance, AttendedSession, FeedbackSheet, Student, TermTimeFollowup } from '../types'
+import type { Attendance, AttendedSession, FeedbackSheet, ProgressKind, Student, StudentProgress, TermTimeFollowup } from '../types'
 import { addDays, parseISODate } from './dates'
 import { attendanceFlag, findUnmarkedSessions, isExpectedOnDate, weeklySlots } from './attendanceStats'
 import { studentAttendance } from './studentAttendance'
 
 export const TERM_TIME_BLOCK_SIZE = 12
-type Session = Pick<AttendedSession, 'id' | 'student_id' | 'date' | 'session_number'>
+/** A completed lesson, matching the app's own definition (see
+ *  curriculumCompletions): a session with a finished outcome for a real
+ *  lesson — not a project session and not a remediation session. */
+export const PROGRESS_KIND_LABELS: Record<ProgressKind, string> = {
+  normal: 'In lessons',
+  assessment: 'At assessment',
+  remediation: 'In remediation',
+  complete: 'Level complete',
+}
+type Session = Pick<AttendedSession, 'id' | 'student_id' | 'date' | 'session_number'> &
+  Partial<Pick<AttendedSession, 'outcome' | 'actual_lesson_id' | 'project_id' | 'remediation_title'>>
 export type ManagementAttendanceRow = ReturnType<typeof studentAttendance>['rows'][number] & { student: Student }
 export interface TermTimeEntry {
   student: Student
@@ -20,6 +30,9 @@ export interface ManagementData {
   sessions: Session[]
   followups: TermTimeFollowup[]
   feedback: FeedbackSheet[]
+  /** Progression rows for the scoped students. Optional so callers that
+   *  do not load progression yet still get attendance analytics. */
+  progress?: StudentProgress[]
 }
 
 export function mondayOf(date: string): string {
@@ -147,6 +160,41 @@ export function managementAnalytics(data: ManagementData, from: string, to: stri
   const feedbackOutstanding = feedback
     .filter((row) => row.status !== 'given' && studentById.has(row.student_id))
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
+  // Lesson progression: completed lessons per week over the last 12 weeks,
+  // and active students by progression stage. A lesson counts once per
+  // student, on its earliest recorded finish, so a lesson recorded twice
+  // never inflates a week.
+  const weekStarts = Array.from({ length: 12 }, (_, index) => addDays(mondayOf(today), (index - 11) * 7))
+  const completedByKey = new Map<string, string>()
+  for (const row of sessions) {
+    if (row.outcome !== 'completed' || !row.actual_lesson_id || row.project_id || row.remediation_title) continue
+    if (row.date > today) continue
+    const key = `${row.student_id}:${row.actual_lesson_id}`
+    const previous = completedByKey.get(key)
+    if (!previous || row.date < previous) completedByKey.set(key, row.date)
+  }
+  const byWeek = weekStarts.map((weekStart) => {
+    const end = addDays(weekStart, 6)
+    let completed = 0
+    for (const date of completedByKey.values()) if (date >= weekStart && date <= end) completed++
+    return { weekStart, completed }
+  })
+  const progressByStudent = new Map((data.progress ?? []).map((row) => [row.student_id, row]))
+  const kindCounts = new Map<ProgressKind, number>()
+  let withoutProgress = 0
+  for (const student of students) {
+    if (!student.active) continue
+    const prog = progressByStudent.get(student.id)
+    if (!prog) {
+      withoutProgress++
+      continue
+    }
+    kindCounts.set(prog.current_kind, (kindCounts.get(prog.current_kind) ?? 0) + 1)
+  }
+  const byKind = (['normal', 'assessment', 'remediation', 'complete'] as ProgressKind[])
+    .filter((kind) => kindCounts.has(kind))
+    .map((kind) => ({ kind, count: kindCounts.get(kind)! }))
+  const progression = { byWeek, byKind, withoutProgress }
   const sortRows = (a: ManagementAttendanceRow, b: ManagementAttendanceRow) =>
     b.date.localeCompare(a.date) ||
     a.student.full_name.localeCompare(b.student.full_name) ||
@@ -172,6 +220,7 @@ export function managementAnalytics(data: ManagementData, from: string, to: stri
     awaitingReply,
     overdue,
     feedbackOutstanding,
+    progression,
     legacyFollowups: followups.filter((row) => !row.session_block && studentById.has(row.student_id)),
   }
 }

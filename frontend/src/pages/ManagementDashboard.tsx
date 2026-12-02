@@ -12,6 +12,7 @@ import { attendancePercentage, weeklySlots } from '../lib/attendanceStats'
 import {
   managementAnalytics,
   mondayOf,
+  PROGRESS_KIND_LABELS,
   type ManagementAttendanceRow,
   type ManagementData,
   type TermTimeEntry,
@@ -25,7 +26,7 @@ import {
   studentRetentionCohorts,
   weeklyAttendancePoints,
 } from '../components/AnalyticsCharts'
-import type { Attendance, AttendedSession, FeedbackSheet, Student, TermTimeFollowup } from '../types'
+import type { Attendance, AttendedSession, FeedbackSheet, Student, StudentProgress, TermTimeFollowup } from '../types'
 
 type Tab = 'attended' | 'missed' | 'catchups' | 'unmarked'
 const TABS: { id: Tab; label: string }[] = [
@@ -35,6 +36,20 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'unmarked', label: 'Unmarked registers' },
 ]
 const isAttended = (row: ManagementAttendanceRow) => row.kind === 'attended' || row.kind === 'extra'
+const barRow = (label: string, count: number, max: number) => (
+  <li key={label} className="py-1.5 text-sm">
+    <div className="flex justify-between mb-0.5">
+      <span className="truncate">{label}</span>
+      <span className="text-slate-600 ml-2 shrink-0">{count}</span>
+    </div>
+    <div className="h-1.5 bg-slate-100 rounded-full">
+      <div
+        className="h-1.5 bg-[color:var(--rt-primary)] rounded-full"
+        style={{ width: max ? `${(count / max) * 100}%` : '0%' }}
+      />
+    </div>
+  </li>
+)
 
 export default function ManagementDashboard() {
   const { role, profile } = useAuth()
@@ -90,9 +105,10 @@ export default function ManagementDashboard() {
       // read — the four tables stay full-history, the payload gets smaller.
       const READ_COLUMNS: Record<string, string> = {
         attendance: 'id,student_id,date,status,session_type,catch_up,time_in,time_out',
-        attended_sessions: 'id,student_id,date,session_number',
+        attended_sessions: 'id,student_id,date,session_number,outcome,actual_lesson_id,project_id,remediation_title',
         term_time_followups: 'id,student_id,session_block,status,next_follow_up_date,notes',
         feedback_sheets: 'id,student_id,status,created_at',
+        student_progress: 'student_id,current_kind',
       }
       async function readRows<T>(table: string) {
         const result: T[] = []
@@ -106,14 +122,15 @@ export default function ManagementDashboard() {
         }
         return result
       }
-      const [attendance, sessions, followups, feedback] = await Promise.all([
+      const [attendance, sessions, followups, feedback, progress] = await Promise.all([
         readRows<Attendance>('attendance'),
         readRows<AttendedSession>('attended_sessions'),
         readRows<TermTimeFollowup>('term_time_followups'),
         readRows<FeedbackSheet>('feedback_sheets'),
+        readRows<StudentProgress>('student_progress'),
       ])
       if (!isCurrent()) return
-      setData({ students, attendance, sessions, followups, feedback })
+      setData({ students, attendance, sessions, followups, feedback, progress })
       setLoadedScope(requestedScope)
     } catch (failure) {
       if (!isCurrent()) return
@@ -386,6 +403,78 @@ export default function ManagementDashboard() {
               listed as missed classes, with their make-up date. Extra sessions never count twice.
             </p>
           </section>
+          <section className="mb-6" aria-labelledby="trends-title">
+            <h2 id="trends-title" className="text-lg font-semibold mb-3">
+              Attendance trends · last 12 weeks
+            </h2>
+            <div className="grid xl:grid-cols-2 gap-6">
+              <AttendanceTrendChart points={weekPoints} />
+              {isAllCentres && <CentreAttendanceChart points={centrePoints} />}
+              <StudentRetentionChart cohorts={studentRetentionCohorts(data.students, weekStarts, today)} />
+            </div>
+          </section>
+          <section className="mb-6" aria-labelledby="progression-title">
+            <h2 id="progression-title" className="text-lg font-semibold mb-3">
+              Progression · last 12 weeks
+            </h2>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+              <StatCard
+                label="Lessons completed"
+                value={stats.progression.byWeek.reduce((total, week) => total + week.completed, 0)}
+              />
+              <StatCard
+                label="Completed this week"
+                value={stats.progression.byWeek.at(-1)?.completed ?? 0}
+              />
+              <StatCard
+                label="At assessment"
+                value={stats.progression.byKind.find((entry) => entry.kind === 'assessment')?.count ?? 0}
+              />
+              <StatCard
+                label="In remediation"
+                value={stats.progression.byKind.find((entry) => entry.kind === 'remediation')?.count ?? 0}
+              />
+            </div>
+            <div className="grid xl:grid-cols-2 gap-6">
+              <section className="card p-4">
+                <h3 className="font-semibold mb-2">Lessons completed per week</h3>
+                <p className="text-xs text-slate-600 mb-2">
+                  Each lesson counts once, on its first recorded finish. Project and remediation sessions are not
+                  lessons.
+                </p>
+                <ul>
+                  {[...stats.progression.byWeek]
+                    .reverse()
+                    .map((week) =>
+                      barRow(
+                        `Week of ${formatShortDate(week.weekStart)}`,
+                        week.completed,
+                        Math.max(1, ...stats.progression.byWeek.map((entry) => entry.completed)),
+                      ),
+                    )}
+                </ul>
+              </section>
+              <section className="card p-4">
+                <h3 className="font-semibold mb-2">Active students by stage</h3>
+                <ul>
+                  {stats.progression.byKind.map((entry) =>
+                    barRow(
+                      PROGRESS_KIND_LABELS[entry.kind],
+                      entry.count,
+                      Math.max(1, ...stats.progression.byKind.map((row) => row.count)),
+                    ),
+                  )}
+                </ul>
+                {stats.progression.withoutProgress > 0 && (
+                  <p className="text-xs text-slate-600 mt-3">
+                    {stats.progression.withoutProgress} active{' '}
+                    {stats.progression.withoutProgress === 1 ? 'student has' : 'students have'} no progression on
+                    record.
+                  </p>
+                )}
+              </section>
+            </div>
+          </section>
           <section className="card p-4 mb-6" aria-labelledby="attendance-list-title">
             <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
               <h2 id="attendance-list-title" className="font-semibold">
@@ -615,14 +704,6 @@ export default function ManagementDashboard() {
                   <p className="text-sm text-slate-600">No schedules set.</p>
                 )}
               </section>
-            </div>
-          </details>
-          <details className="mb-6">
-            <summary className="font-semibold cursor-pointer mb-3">Attendance trends · last 12 weeks</summary>
-            <div className="grid xl:grid-cols-2 gap-6">
-              <AttendanceTrendChart points={weekPoints} />
-              <CentreAttendanceChart points={centrePoints} />
-              <StudentRetentionChart cohorts={studentRetentionCohorts(data.students, weekStarts, today)} />
             </div>
           </details>
         </>

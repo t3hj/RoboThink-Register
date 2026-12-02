@@ -229,6 +229,28 @@ it('combines only the active brand when All centres is selected', async () => {
   expect(stat('Students attended')).toBe(2)
   expect(JSON.stringify(renderer.toJSON())).not.toContain('Student C')
 })
+it('shows the trends in the main flow, with the by-centre chart for All centres only', async () => {
+  await mount()
+  expect(JSON.stringify(renderer.toJSON())).toContain('Attendance trends · last 12 weeks')
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('Attendance by centre')
+  backend.centre = null
+  backend.all = true
+  await act(async () => renderer.update(page()))
+  expect(JSON.stringify(renderer.toJSON())).toContain('Attendance by centre')
+})
+it('shows lesson progression for the scoped students', async () => {
+  backend.tables.attended_sessions = [
+    { id: 's1', student_id: 'a', date: '2026-11-16', session_number: 1, outcome: 'completed', actual_lesson_id: 'l1' },
+    { id: 's2', student_id: 'a', date: '2026-11-17', session_number: 2, outcome: 'completed', actual_lesson_id: 'l1' },
+    { id: 's3', student_id: 'a', date: '2026-11-09', session_number: 3, outcome: 'completed', actual_lesson_id: 'l2' },
+  ]
+  backend.tables.student_progress = [{ student_id: 'a', current_kind: 'assessment' }]
+  await mount()
+  expect(stat('Lessons completed')).toBe(2)
+  expect(stat('Completed this week')).toBe(1)
+  expect(stat('At assessment')).toBe(1)
+  expect(JSON.stringify(renderer.toJSON())).toContain('Progression · last 12 weeks')
+})
 it('ignores a slow result from the previously selected centre', async () => {
   let finish!: () => void
   backend.delay = new Promise<void>((resolve) => {

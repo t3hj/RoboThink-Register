@@ -10,6 +10,7 @@ const backend = vi.hoisted(() => ({
   winners: [] as unknown[],
   roster: [] as { student: { id: string; full_name: string }; levelName: string }[],
   centreStudents: [] as { id: string; full_name: string }[],
+  marks: [] as { student_id: string; date: string; status: string }[],
   castVote: vi.fn(),
   finalise: vi.fn(),
   notify: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('../src/lib/creativeWeekData', () => ({
   loadCreativeWeekDayRoster: async () => ({ students: backend.roster, error: null }),
   loadCreativeWeekNotes: async () => ({ notes: [], error: null }),
   loadCreativeWeekCentreStudents: async () => ({ students: backend.centreStudents, error: null }),
+  loadCreativeWeekAttendance: async () => ({ marks: backend.marks, error: null }),
   castCreativeWeekVote: async (...args: unknown[]) => { backend.castVote(...args); return { error: null } },
   finaliseCreativeWeekWinners: async (...args: unknown[]) => { backend.finalise(...args); return { error: null } },
   saveCreativeWeekNote: async () => ({ error: null }),
@@ -70,6 +72,7 @@ beforeEach(() => {
   backend.winners = []
   backend.roster = roster
   backend.centreStudents = centreStudents
+  backend.marks = []
   backend.castVote.mockClear()
   backend.finalise.mockClear()
 })
@@ -167,5 +170,22 @@ describe('Creative Week page — voting stays anonymous until finalised', () => 
     await renderPage()
     expect(text()).toContain('No Coding students were present today')
     expect(button('Finalise winners')!.props.disabled).toBe(false)
+  })
+
+  it('shows the week in numbers from attendance, notes and finalised winners', async () => {
+    backend.marks = [
+      { student_id: 's-jr-a', date: '2026-11-30', status: 'Arrived' },
+      { student_id: 's-jr-b', date: '2026-11-30', status: 'Completed' },
+      { student_id: 's-jr-a', date: '2026-12-01', status: 'Arrived' },
+    ]
+    backend.winners = [
+      { id: 'w1', creative_week_id: 'cw-1', date: '2026-11-30', centre_id: 'centre-a', level: 'jr', student_id: 's-jr-a', decided_by: 'vote', finalised_at: '2026-11-30T12:00:00' },
+    ]
+    await renderPage()
+    expect(text()).toContain('Creative Week in numbers')
+    expect(text()).toContain('2 of 4 active students at this centre took part')
+    expect(text()).toContain('50%')
+    expect(text()).toContain('Junior Engineers')
+    expect(text()).toContain('1 of 3 days')
   })
 })

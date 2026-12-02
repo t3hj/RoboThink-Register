@@ -10,7 +10,7 @@ import { useAuth } from '../lib/auth'
 import { useCentres } from '../lib/centres'
 import { useBrand } from '../lib/brand'
 import { useToast } from '../components/Toast'
-import { PageHeader, LoadingPanel, ErrorPanel, EmptyState, BusyButton } from '../components/ui'
+import { PageHeader, LoadingPanel, ErrorPanel, EmptyState, BusyButton, StatCard } from '../components/ui'
 import { addDays, dayName, formatDisplayDate, formatShortDate, todayISO } from '../lib/dates'
 import { parseLevelName } from '../lib/curriculum'
 import {
@@ -28,6 +28,7 @@ import {
   castCreativeWeekVote,
   createCreativeWeek,
   finaliseCreativeWeekWinners,
+  loadCreativeWeekAttendance,
   loadCreativeWeekCentreStudents,
   loadCreativeWeekDayRoster,
   loadCreativeWeekNotes,
@@ -37,7 +38,8 @@ import {
   saveCreativeWeekNote,
   type DayRosterStudent,
 } from '../lib/creativeWeekData'
-import type { CreativeWeek, CreativeWeekLevel, CreativeWeekNote, CreativeWeekVote, CreativeWeekWinner, Student } from '../types'
+import { creativeWeekSummary } from '../lib/creativeWeekSummary'
+import type { Attendance, CreativeWeek, CreativeWeekLevel, CreativeWeekNote, CreativeWeekVote, CreativeWeekWinner, Student } from '../types'
 
 const DECIDED_BY_LABEL: Record<string, string> = {
   vote: 'by vote',
@@ -75,6 +77,8 @@ export default function CreativeWeekPage() {
   const [noteBusy, setNoteBusy] = useState(false)
 
   const [weekWinners, setWeekWinners] = useState<CreativeWeekWinner[]>([])
+  const [weekMarks, setWeekMarks] = useState<Pick<Attendance, 'student_id' | 'date' | 'status'>[]>([])
+  const [summaryError, setSummaryError] = useState<string | null>(null)
   const [setupStart, setSetupStart] = useState(nextCreativeWeekWindow(today).monday)
   const [setupTheme, setSetupTheme] = useState('')
   const [setupError, setSetupError] = useState<string | null>(null)
@@ -146,6 +150,23 @@ export default function CreativeWeekPage() {
 
   useEffect(() => { void loadNotesData() }, [loadNotesData])
 
+  const loadSummary = useCallback(async () => {
+    if (!selectedWeek || !selectedCentreId) return
+    const { marks, error } = await loadCreativeWeekAttendance(
+      selectedCentreId,
+      selectedWeek.start_date,
+      selectedWeek.end_date,
+    )
+    if (error) {
+      setSummaryError(error)
+      return
+    }
+    setSummaryError(null)
+    setWeekMarks(marks)
+  }, [selectedWeek, selectedCentreId])
+
+  useEffect(() => { void loadSummary() }, [loadSummary])
+
   // Selecting a student for notes loads their note for this week.
   useEffect(() => {
     if (!noteStudentId) {
@@ -185,6 +206,21 @@ export default function CreativeWeekPage() {
     }
     return byLevel
   }, [votes, profile])
+
+  const summary = useMemo(
+    () =>
+      selectedWeek
+        ? creativeWeekSummary({
+            week: selectedWeek,
+            marks: weekMarks,
+            centreStudents,
+            notes,
+            winners: weekWinners,
+            today,
+          })
+        : null,
+    [selectedWeek, weekMarks, centreStudents, notes, weekWinners, today],
+  )
 
   const revoteFor = (level: CreativeWeekLevel) => result.needsRevote.find((entry) => entry.level === level) ?? null
   const adminFor = (level: CreativeWeekLevel) => result.needsAdmin.find((entry) => entry.level === level) ?? null
@@ -537,6 +573,67 @@ export default function CreativeWeekPage() {
               </ul>
             )}
           </section>
+
+          {selectedWeek && summary && (
+            <section className="card p-4 mb-6" aria-labelledby="week-summary-heading">
+              <h2 id="week-summary-heading" className="font-semibold mb-1">Creative Week in numbers</h2>
+              <p className="text-sm text-slate-600 mb-3">
+                How the week went at this centre — who took part, notes written, and winners finalised.
+              </p>
+              {summaryError ? (
+                <p className="text-sm text-slate-600" role="alert">Could not load the week&apos;s attendance.</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+                    <StatCard label="Students who took part" value={summary.participantsTotal} />
+                    <StatCard
+                      label="Participation"
+                      value={summary.participationRate == null ? '—' : `${summary.participationRate}%`}
+                    />
+                    <StatCard label="Notes written" value={summary.notesWritten} />
+                    <StatCard
+                      label="Winner days finalised"
+                      value={summary.winnersByLevel.reduce((total, entry) => total + entry.daysFinalised, 0)}
+                    />
+                  </div>
+                  <p className="text-xs text-slate-600 mb-4">
+                    {summary.participantsTotal} of {summary.expected} active students at this centre took part in at
+                    least one session this week.
+                  </p>
+                  <div className="grid md:grid-cols-2 gap-6">
+                    <div>
+                      <h3 className="font-medium mb-2">By day</h3>
+                      <ul className="text-sm space-y-1">
+                        {summary.perDay.map((day) => (
+                          <li key={day.date} className="flex justify-between">
+                            <span>{formatDisplayDate(day.date)}</span>
+                            <span className="font-medium">
+                              {day.participants} {day.participants === 1 ? 'student' : 'students'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h3 className="font-medium mb-2">Winners finalised by level</h3>
+                      <ul className="text-sm space-y-1">
+                        {summary.winnersByLevel.map((entry) => (
+                          <li key={entry.level} className="flex justify-between">
+                            <span>{entry.label}</span>
+                            <span className="font-medium">
+                              {entry.daysElapsed === 0
+                                ? 'Week has not started'
+                                : `${entry.daysFinalised} of ${entry.daysElapsed} days`}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
 
           <section className="card p-4 mb-6" aria-labelledby="notes-heading">
             <h2 id="notes-heading" className="font-semibold mb-1">Notes</h2>
