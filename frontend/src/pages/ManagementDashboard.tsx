@@ -110,12 +110,17 @@ export default function ManagementDashboard() {
         feedback_sheets: 'id,student_id,status,created_at',
         student_progress: 'student_id,current_kind',
       }
+      // student_progress is a view with no id column — order its reads by
+      // student_id. Every other table here is a real table with an id.
+      const READ_ORDER: Record<string, string> = {
+        student_progress: 'student_id',
+      }
       async function readRows<T>(table: string) {
         const result: T[] = []
         for (let offset = 0; offset < ids.length; offset += 100) {
           const batch = ids.slice(offset, offset + 100)
           const response = await fetchAllRows(() =>
-            supabase.from(table).select(READ_COLUMNS[table] ?? '*').in('student_id', batch).order('id'),
+            supabase.from(table).select(READ_COLUMNS[table] ?? '*').in('student_id', batch).order(READ_ORDER[table] ?? 'id'),
           )
           if (response.error) throw response.error
           result.push(...((response.data ?? []) as T[]))
