@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../lib/auth'
@@ -347,14 +347,14 @@ export default function Dashboard() {
       </p>
 
       <nav aria-label="Quick actions" className="flex flex-wrap gap-2 mb-6">
-        <Link to="/register" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#1f9d55' }} />Today's Register</Link>
-        <Link to="/students" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#2f6fed' }} />Students</Link>
-        <Link to="/curriculum" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#1f9d55' }} />Curriculum</Link>
-        <Link to="/reports" className="btn-ghost text-sm inline-flex items-center"><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: '#2f6fed' }} />Reports</Link>
+        <Link to="/register" className="quick-chip" style={{ '--chip': 'var(--rt-green)' } as CSSProperties}><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--rt-green)' }} />Today's Register</Link>
+        <Link to="/students" className="quick-chip" style={{ '--chip': 'var(--rt-blue)' } as CSSProperties}><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--rt-blue)' }} />Students</Link>
+        <Link to="/curriculum" className="quick-chip" style={{ '--chip': 'var(--rt-green)' } as CSSProperties}><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--rt-green)' }} />Curriculum</Link>
+        <Link to="/reports" className="quick-chip" style={{ '--chip': 'var(--rt-blue)' } as CSSProperties}><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--rt-blue)' }} />Reports</Link>
       </nav>
 
       {setupReminder && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 mb-6 text-sm flex flex-wrap items-center gap-3" role="status">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 mb-6 text-sm flex flex-wrap items-center gap-3" role="status">
           <span>
             <span className="font-semibold">
               Creative Week {setupReminder.started ? 'started' : 'starts'} {formatDisplayDate(setupReminder.monday)}
@@ -517,20 +517,20 @@ export default function Dashboard() {
       <section className="card p-4 mt-6">
         <h3 className="font-semibold mb-3">Students</h3>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4 text-sm">
-          <div className="bg-slate-50 rounded-lg p-3">
-            <div className="text-xl font-bold">{data.totals.total}</div>
+          <div className="bg-slate-50 rounded-xl border border-slate-100 p-3">
+            <div className="text-2xl font-display font-extrabold">{data.totals.total}</div>
             <div className="text-slate-600">Total students</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-3">
-            <div className="text-xl font-bold">{data.totals.active}</div>
+          <div className="bg-slate-50 rounded-xl border border-slate-100 p-3">
+            <div className="text-2xl font-display font-extrabold">{data.totals.active}</div>
             <div className="text-slate-600">Active</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-3">
-            <div className="text-xl font-bold">{data.sessionsToday.length}</div>
+          <div className="bg-slate-50 rounded-xl border border-slate-100 p-3">
+            <div className="text-2xl font-display font-extrabold">{data.sessionsToday.length}</div>
             <div className="text-slate-600">Sessions recorded today</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-3">
-            <div className="text-xl font-bold">{notMarked}</div>
+          <div className="bg-slate-50 rounded-xl border border-slate-100 p-3">
+            <div className="text-2xl font-display font-extrabold">{notMarked}</div>
             <div className="text-slate-600">Awaiting register mark</div>
           </div>
         </div>

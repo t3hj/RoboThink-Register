@@ -85,10 +85,10 @@ export default function Auth() {
         <div className="p-6 sm:p-8">
           <div className="mb-5">
             <RoboThinkLogo className="w-52 max-w-full" />
-            <h1 className="text-xl font-semibold mt-3">Register &amp; Progress</h1>
-            <p className="text-sm text-slate-600">Staff sign-in</p>
+            <h1 className="text-2xl mt-3">Register &amp; Progress</h1>
+            <p className="text-sm text-slate-600 mt-0.5">Staff sign-in</p>
           </div>
-          <MascotCrew className="mb-6 rounded-xl bg-slate-50 p-3" />
+          <MascotCrew className="mb-6 rounded-xl bg-[color:var(--rt-yellow-tint)] p-3" />
           {!supabaseConfigured && (
             <div className="mb-4 rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
               Sign-in is temporarily unavailable. Please contact your administrator for help.

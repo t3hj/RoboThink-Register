@@ -197,7 +197,7 @@ describe('dashboard working-centre scope', () => {
 const upcomingStudentLinks = () => renderer.root.findByProps({ 'aria-labelledby': 'upcoming-heading' }).findAllByType('a').map((link) => link.props.href)
 function footerCount(label: string) {
   const labelNode = renderer.root.findAllByType('div').find((node) => node.children.includes(label))!
-  return labelNode.parent!.findByProps({ className: 'text-xl font-bold' }).children.join('')
+  return labelNode.parent!.findByProps({ className: 'text-2xl font-display font-extrabold' }).children.join('')
 }
 function savedProject() {
   backend.tables.attended_sessions = [{ student_id: 'a', centre_id: 'a', date: '2026-10-29', actual_lesson_id: null, project_id: 'project-a', outcome: 'not_finished' }]

@@ -623,8 +623,8 @@ export default function Register() {
         <div className="flex flex-col gap-4">
           {timeGroups.map(([time, entries]) => (
             <div key={time || 'no-time'} className={entries.some((student) => visibleIds.has(student.id)) ? '' : 'hidden'}>
-              <h3 className="text-sm font-semibold text-slate-600 mb-2 px-1">
-                {formatTime12h(time)} <span className="text-slate-600 font-normal">· {entries.filter((student) => visibleIds.has(student.id)).length} shown</span>
+              <h3 className="text-base font-bold text-slate-700 mb-2 px-1">
+                {formatTime12h(time)} <span className="text-slate-500 font-semibold text-sm">· {entries.filter((student) => visibleIds.has(student.id)).length} shown</span>
               </h3>
               <div className="card divide-y divide-slate-100">
                 {entries.map((s) => {
@@ -645,11 +645,11 @@ export default function Register() {
                             onChange={() => toggleSelected(s.id)}
                             aria-label={`Select ${s.full_name}`}
                           />
-                          <div className="w-10 h-10 rounded-md bg-slate-100 flex items-center justify-center text-sm font-semibold shrink-0">
+                          <div className="w-10 h-10 rounded-xl bg-[color:var(--rt-blue-tint)] text-[color:var(--rt-link)] flex items-center justify-center text-sm font-bold shrink-0">
                             {s.full_name.split(' ').map((n) => n[0]).slice(0, 2).join('')}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-medium flex items-center gap-2 flex-wrap">
+                            <div className="font-semibold flex items-center gap-2 flex-wrap">
                               <Link to={`/students/${s.id}`} className="hover:underline">{s.full_name}</Link>
                               {s.attendance?.session_type === 'catch_up' && <span className="badge">Catch-up</span>}
                               {s.attendance?.session_type === 'special' && <span className="badge">Special session</span>}

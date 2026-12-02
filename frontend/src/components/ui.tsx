@@ -70,7 +70,7 @@ export function EmptyState({ title, hint, robot }: { title: string; hint?: strin
           <RobotIdle className="w-14 h-14" />
         </div>
       )}
-      <div className="font-medium text-slate-700 mb-1">{title}</div>
+      <div className="font-display font-bold text-base text-slate-700 mb-1">{title}</div>
       {hint && <div className="text-sm text-slate-600">{hint}</div>}
     </div>
   )
@@ -105,8 +105,8 @@ export function PageHeader({
       style={{ '--accent-color': ACCENT_VAR[accent] } as React.CSSProperties}
     >
       <div>
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        {subtitle && <div className="text-sm text-slate-600 mt-0.5">{subtitle}</div>}
+        <h1 className="text-[1.75rem] leading-tight sm:text-3xl">{title}</h1>
+        {subtitle && <div className="text-[0.9375rem] text-slate-600 mt-1">{subtitle}</div>}
       </div>
       {actions && <div className="flex items-center gap-2 flex-wrap">{actions}</div>}
     </div>
@@ -121,9 +121,9 @@ export function StatCard({ value, label, tone }: { value: React.ReactNode; label
   const accent =
     tone === 'good' ? 'var(--rt-green)' : tone === 'bad' ? 'var(--rt-red)' : tone === 'warn' ? 'var(--rt-yellow)' : 'var(--rt-blue)'
   return (
-    <div className="card card-accent-top p-4 text-center" style={{ '--accent-color': accent } as React.CSSProperties}>
-      <div className={`text-3xl font-bold tabular-nums ${toneClass}`}>{value}</div>
-      <div className="text-sm text-slate-600 mt-1">{label}</div>
+    <div className="card card-accent-top p-4 sm:p-5 text-center" style={{ '--accent-color': accent } as React.CSSProperties}>
+      <div className={`text-4xl font-extrabold tabular-nums ${toneClass}`}>{value}</div>
+      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mt-1.5">{label}</div>
     </div>
   )
 }

@@ -31,13 +31,13 @@ export default function AppNavigation({ items, onPrefetchRoute }: { items: { to:
             {menuOpen ? 'Close menu' : 'Menu'}
           </button>
         </div>
-        <p className="hidden lg:block text-xs text-slate-600 -mt-2 mb-3">Register &amp; Progress</p>
+        <p className="hidden lg:block text-[0.6875rem] font-display font-bold uppercase tracking-wider text-slate-500 -mt-2 mb-3">Register &amp; Progress</p>
 
         {/* Centre context stays visible even when the mobile menu is closed. */}
         {!loading && !error && (activeCentres.length > 0 || assignedCentres.length > 0) && (
           <label className="block mt-2 mb-0 lg:mt-0 lg:mb-4">
-            <span className="text-xs font-medium text-slate-600">Working centre</span>
-            <select className="mt-1 w-full p-2 border border-slate-200 rounded-lg text-sm" value={isAllCentres ? '' : selectedCentreId ?? ''} onChange={(event) => setSelectedCentreId(event.target.value || null)} aria-label="Working centre">
+            <span className="text-xs font-semibold text-slate-600">Working centre</span>
+            <select className="mt-1 w-full p-2.5 border border-slate-300 rounded-xl text-sm font-medium bg-white" value={isAllCentres ? '' : selectedCentreId ?? ''} onChange={(event) => setSelectedCentreId(event.target.value || null)} aria-label="Working centre">
               {role === 'admin' && <option value="">All centres</option>}
               {(role === 'admin' ? activeCentres : assignedCentres.filter((centre) => centre.active)).map((centre) => <option key={centre.id} value={centre.id}>{centre.name}</option>)}
             </select>
@@ -56,8 +56,8 @@ export default function AppNavigation({ items, onPrefetchRoute }: { items: { to:
               </NavLink>
             ))}
           </nav>
-          <div className="mt-4 pt-3 border-t border-slate-100">
-            <div className="text-sm font-medium break-words">{profile?.name ?? 'Signed in'}</div>
+          <div className="mt-4 rounded-xl bg-slate-50 border border-slate-100 p-3">
+            <div className="text-sm font-semibold break-words">{profile?.name ?? 'Signed in'}</div>
             <div className="text-xs text-slate-600 capitalize mb-2">{profile?.role ?? 'staff'}</div>
             <button onClick={() => void signOut()} className="btn-ghost w-full text-sm">Sign out</button>
           </div>
