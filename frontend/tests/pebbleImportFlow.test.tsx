@@ -9,6 +9,7 @@ vi.mock('../src/lib/centres', () => ({ useCentres: () => ({ selectedCentreId: 'c
 vi.mock('../src/components/Toast', () => ({ useToast: () => ({ notify: mock.notify }) }))
 vi.mock('../src/lib/supabaseClient', () => ({ supabase: { from: (table: string) => {
   if (table === 'subscriptions') return { select: () => ({ order: async () => ({ data: [{ id: 1, name: 'Term Time' }] }) }) }
+  if (table === 'levels') return { select: () => ({ order: async () => ({ data: [{ id: 2, name: 'Engineer' }] }) }) }
   if (table === 'student_schedules') return { insert: mock.schedules }
   return { select: () => ({ eq: () => ({ order: () => ({ range: (from: number, to: number) => from ? Promise.resolve({ data: [], error: null }) : mock.load(from, to) }) }) }), insert: mock.insert, update: (patch: unknown) => ({ eq: (_col: string, value: unknown) => { mock.update(patch, value); return Promise.resolve({ error: null }) } }) }
 } } }))
@@ -84,7 +85,7 @@ it('lets a new-looking row be linked to a suggested student instead of creating 
   mock.load.mockResolvedValue({ data: [{ id: 'sharma', full_name: 'Aarav Sharma', active: true, parent_contact: null, student_schedules: [] }], error: null })
   await mountAndRead()
   expect(importButton().props.disabled).toBe(false)
-  expect(JSON.stringify(renderer.toJSON())).toContain('Is this Aarav Sharma? (same first name)')
+  expect(JSON.stringify(renderer.toJSON())).toContain('Is this Aarav Sharma [no details on record]? (same first name)')
   await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Yes, this is them')!.props.onClick() })
   expect(JSON.stringify(renderer.toJSON())).toContain('Linked to Aarav Sharma')
   expect(JSON.stringify(renderer.toJSON())).toContain('Will update Aarav Sharma')
@@ -107,6 +108,17 @@ it('lets a row be linked by searching for any existing student', async () => {
   expect(mock.insert).not.toHaveBeenCalled()
   expect(mock.update).toHaveBeenCalledTimes(1)
   expect(mock.update.mock.calls[0][1]).toBe('zara')
+})
+it('shows date of birth and parent details so same-named students can be told apart', async () => {
+  mock.read.mockResolvedValue([['child', 'ticket'], ['Krish', 'Full Term Ticket']])
+  mock.load.mockResolvedValue({ data: [
+    { id: 'k1', full_name: 'Krish Patel', date_of_birth: '2017-03-12', parent_name: 'Priya Patel', parent_contact: null, active: true, student_schedules: [] },
+    { id: 'k2', full_name: 'Krish Patel', date_of_birth: '2018-06-15', parent_name: 'Ravi Patel', parent_contact: null, active: true, student_schedules: [] },
+  ], error: null })
+  await mountAndRead()
+  const text = JSON.stringify(renderer.toJSON())
+  expect(text).toContain('[born 12 Mar 2017 · parent Priya Patel]')
+  expect(text).toContain('[born 15 Jun 2018 · parent Ravi Patel]')
 })
 it('adds the session to the linked student instead of creating one', async () => {
   mock.read.mockResolvedValue([['Date of session', '07/11/2026'], ['Time of session', '10:00'], ['child', 'ticket'], ['Aarav', 'Full Term Ticket']])

@@ -6,7 +6,7 @@
 // the file includes (medical, SEN, photo permission, marketing opt-in, customer
 // name, year group, ...) is deliberately ignored and never leaves the browser.
 
-import { dayName } from './dates'
+import { dayName, parseISODate } from './dates'
 
 export const USED_COLUMNS = ['child', 'dob', 'ticket', 'mobile', 'email', 'start date', 'parent name', 'parent 1 name', 'parent 2 name', 'parent 1 mobile', 'parent 2 mobile', 'parent 1 email', 'parent 2 email'] as const
 
@@ -216,9 +216,31 @@ export interface ExistingStudent {
   parent_contact: string | null
   parent_name: string | null
   date_joined: string | null
+  current_level_id?: number | null
   active: boolean
   attendance_pattern?: string | null
   slots: { day: string; time: string | null }[]
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** One line that tells two same-named students apart, in brackets after the
+ *  name: level, day and time, date of birth and parent details, falling back
+ *  to when they joined. Only what is on record is shown. */
+export function studentDetail(s: ExistingStudent, levelName?: string | null): string {
+  const date = (iso: string) => {
+    const d = parseISODate(iso)
+    return `${d.getDate()} ${SHORT_MONTHS[d.getMonth()]} ${d.getFullYear()}`
+  }
+  const days = (s.slots ?? []).map((slot) => `${slot.day.slice(0, 3)} ${(slot.time ?? '').slice(0, 5)}`.trim())
+  const parts: string[] = []
+  if (levelName) parts.push(levelName)
+  if (days.length > 0) parts.push(days.join(', '))
+  if (s.date_of_birth) parts.push(`born ${date(s.date_of_birth)}`)
+  if (s.parent_name) parts.push(`parent ${s.parent_name}`)
+  if (s.parent_contact) parts.push(s.parent_contact)
+  if (parts.length === 0 && s.date_joined) parts.push(`joined ${date(s.date_joined)}`)
+  return parts.length > 0 ? `[${parts.join(' · ')}]` : '[no details on record]'
 }
 
 export interface MatchSuggestion {
@@ -292,6 +314,9 @@ export interface RowPlan {
   row: PebbleRow
   action: PlanAction
   existing?: ExistingStudent
+  /** Students sharing this name, when the row needs a human to tell them
+   *  apart — shown with their details so the right one can be picked. */
+  candidates?: ExistingStudent[]
   fillDob: boolean
   fillContact: boolean
   /** The file has a parent name and the student has none stored. */
@@ -379,7 +404,7 @@ export function planImport(
       if (exact.length === 1) candidates = exact
     }
     if (candidates.length > 1) {
-      return { row, action: 'needs_attention', fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false, reason: 'Several students here share this name' }
+      return { row, action: 'needs_attention', candidates, fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false, reason: 'Several students here share this name' }
     }
     if (candidates.length === 0) return { row, action: 'create', fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false }
 

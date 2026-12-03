@@ -13,6 +13,7 @@ import {
   contactFor,
   parsePebbleSheet,
   planImport,
+  studentDetail,
   suggestMatches,
   suggestSubscriptionId,
   type ExistingStudent,
@@ -60,6 +61,7 @@ export default function ImportStudents() {
 
   const [centreId, setCentreId] = useState(selectedCentreId ?? '')
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
+  const [levels, setLevels] = useState<{ id: number; name: string }[]>([])
   const [parsed, setParsed] = useState<PebbleParseResult | null>(null)
   const [fileName, setFileName] = useState('')
   const [day, setDay] = useState('')
@@ -89,6 +91,13 @@ export default function ImportStudents() {
   }, [])
 
   useEffect(() => {
+    void supabase.from('levels').select('id,name').order('id').then(({ data, error }) => {
+      if (error) notify(`Could not load levels: ${error.message}`, 'error')
+      else setLevels(((data ?? []) as { id: number; name: string }[]))
+    })
+  }, [])
+
+  useEffect(() => {
     if (!centreId && selectedCentreId) setCentreId(selectedCentreId)
   }, [centreId, selectedCentreId])
 
@@ -100,7 +109,7 @@ export default function ImportStudents() {
     let cancelled = false
     void fetchAllRows(() => supabase
       .from('students')
-      .select('id,full_name,date_of_birth,parent_contact,parent_name,date_joined,active,attendance_pattern,student_schedules(day_of_week,start_time,active)')
+      .select('id,full_name,date_of_birth,parent_contact,parent_name,date_joined,current_level_id,active,attendance_pattern,student_schedules(day_of_week,start_time,active)')
       .eq('centre_id', centreId)
       .order('id'))
       .then(({ data, error }) => {
@@ -114,6 +123,7 @@ export default function ImportStudents() {
             parent_contact: (s.parent_contact as string | null) ?? null,
             parent_name: (s.parent_name as string | null) ?? null,
             date_joined: (s.date_joined as string | null) ?? null,
+            current_level_id: (s.current_level_id as number | null) ?? null,
             active: Boolean(s.active),
             attendance_pattern: s.attendance_pattern as string | null,
             slots: ((s.student_schedules as { day_of_week: string; start_time: string; active: boolean }[] | null) ?? [])
@@ -157,6 +167,9 @@ export default function ImportStudents() {
   const slot = day ? { day, time: time || null } : null
   const plans = useMemo(() => (parsed && existing ? planImport(parsed.rows, existing, slot, surnames, manualLinks) : []), [parsed, existing, slot?.day, slot?.time, surnames, manualLinks]) // eslint-disable-line react-hooks/exhaustive-deps
   /** Suggested matches for rows that look new, keyed by row index. */
+  const levelById = useMemo(() => new Map(levels.map((l) => [l.id, l.name])), [levels])
+  /** Bracketed line that tells two same-named students apart. */
+  const detailFor = (s: ExistingStudent) => studentDetail(s, s.current_level_id != null ? levelById.get(s.current_level_id) ?? null : null)
   const suggestions = useMemo(() => {
     const map = new Map<number, MatchSuggestion[]>()
     if (!existing) return map
@@ -384,6 +397,11 @@ export default function ImportStudents() {
                             <div className="text-xs text-amber-700">{[p.reason, ...p.row.warnings].filter(Boolean).join(' · ')}</div>
                           )}
                           {line && <div className="text-xs text-slate-600">{line}</div>}
+                          {p.candidates && p.candidates.length > 0 && (
+                            <div className="text-xs text-slate-600">
+                              {p.candidates.map((c) => `${c.full_name} ${detailFor(c)}`).join(' · ')}
+                            </div>
+                          )}
                           {isSkipped && <div className="text-xs text-slate-600">Skipped — won’t be imported.</div>}
                         </div>
                         {isSkipped ? (
@@ -411,7 +429,7 @@ export default function ImportStudents() {
                         )}
                         {!isSkipped && linkedStudent ? (
                           <div className="w-full text-xs text-slate-600">
-                            {`Linked to ${linkedStudent.full_name} — this row will update them, not create a new student.`}
+                            {`Linked to ${linkedStudent.full_name} ${detailFor(linkedStudent)} — this row will update them, not create a new student.`}
                             <button
                               type="button"
                               className="underline ml-2"
@@ -425,7 +443,7 @@ export default function ImportStudents() {
                           <div className="w-full space-y-2">
                             {sugs.map((s) => (
                               <div key={s.student.id} className="flex flex-wrap items-center gap-2 text-xs">
-                                <span>{`Is this ${s.student.full_name}? (${s.reason})`}</span>
+                                <span>{`Is this ${s.student.full_name} ${detailFor(s.student)}? (${s.reason})`}</span>
                                 <button type="button" className="underline" onClick={() => setManualLinks((m) => ({ ...m, [i]: s.student.id }))} disabled={busy || reading}>
                                   Yes, this is them
                                 </button>
@@ -446,7 +464,7 @@ export default function ImportStudents() {
                               <div className="space-y-1">
                                 {searchResults.map((s) => (
                                   <div key={s.id} className="flex flex-wrap items-center gap-2 text-xs">
-                                    <span>{s.full_name}</span>
+                                    <span>{`${s.full_name} ${detailFor(s)}`}</span>
                                     <button type="button" className="underline" onClick={() => setManualLinks((m) => ({ ...m, [i]: s.id }))} disabled={busy || reading}>
                                       Link
                                     </button>

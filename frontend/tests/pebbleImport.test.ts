@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanName, contactFor, nameKey, parsePebbleSheet, parseUkDate, planImport, sessionSlot, suggestMatches, suggestSubscriptionId, type ExistingStudent } from '../src/lib/pebbleImport'
+import { cleanName, contactFor, nameKey, parsePebbleSheet, parseUkDate, planImport, sessionSlot, studentDetail, suggestMatches, suggestSubscriptionId, type ExistingStudent } from '../src/lib/pebbleImport'
 
 // All names, numbers and emails below are invented.
 const HEADERS = ['child', 'dob', 'medical', 'photo', 'attendance', 'ticket', 'customer', 'mobile', 'SEN', 'Year/Class', 'email', 'supplier_marketing_optin']
@@ -171,6 +171,21 @@ describe('suggestMatches', () => {
   })
 })
 
+describe('studentDetail', () => {
+  const student = (over: Partial<ExistingStudent> & { full_name: string }): ExistingStudent => ({
+    id: over.full_name, date_of_birth: null, parent_contact: null, parent_name: null, date_joined: null, active: true, slots: [], ...over,
+  })
+  it('shows level, day, date of birth and parent details when known', () => {
+    expect(studentDetail(student({ full_name: 'Krish Patel', current_level_id: 2, slots: [{ day: 'Monday', time: '16:00:00' }], date_of_birth: '2017-03-12', parent_name: 'Priya Patel', parent_contact: 'priya@example.com' }), 'Engineer')).toBe('[Engineer · Mon 16:00 · born 12 Mar 2017 · parent Priya Patel · priya@example.com]')
+  })
+  it('falls back to when they joined when nothing else is known', () => {
+    expect(studentDetail(student({ full_name: 'Krish Patel', date_joined: '2023-09-04' }))).toBe('[joined 4 Sep 2023]')
+  })
+  it('says so plainly when there is nothing to tell them apart with', () => {
+    expect(studentDetail(student({ full_name: 'Krish Patel' }))).toBe('[no details on record]')
+  })
+})
+
 describe('planImport', () => {
   const slot = { day: 'Tuesday', time: '15:15' }
   const student = (over: Partial<ExistingStudent> & { full_name: string }): ExistingStudent => ({
@@ -236,6 +251,8 @@ describe('planImport', () => {
 
   it('asks for help when names are ambiguous or the match is inactive', () => {
     expect(planImport([r('Sam Smith')], [student({ full_name: 'Sam Smith', id: '1' }), student({ full_name: 'Sam Smith', id: '2' })], slot)[0].action).toBe('needs_attention')
+    const shared = planImport([r('Sam Smith')], [student({ full_name: 'Sam Smith', id: '1', date_of_birth: '2016-01-01' }), student({ full_name: 'Sam Smith', id: '2', date_of_birth: '2018-06-15' })], slot)[0]
+    expect(shared.candidates?.map((c) => c.id)).toEqual(['1', '2'])
     expect(planImport([r('Old Pupil')], [student({ full_name: 'Old Pupil', active: false })], slot)[0].action).toBe('needs_attention')
   })
 
