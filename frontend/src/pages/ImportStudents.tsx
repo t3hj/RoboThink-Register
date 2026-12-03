@@ -17,6 +17,7 @@ import {
   type ExistingStudent,
   type PebbleParseResult,
   type PlanAction,
+  type RowPlan,
 } from '../lib/pebbleImport'
 import type { Subscription } from '../types'
 
@@ -35,6 +36,13 @@ const ACTION_STYLE: Record<PlanAction, string> = {
   needs_attention: 'badge-absent',
 }
 const NO_TICKET = '(no ticket)'
+/** What a row with a surname typed for it will do once imported. */
+const willLine = (p: RowPlan): string | null => {
+  if (p.action === 'create') return `Will create ${p.row.name}`
+  if (p.action === 'add_session') return `Will add a session for ${p.row.name}`
+  if (p.action === 'unchanged' && (p.fillDob || p.fillContact || p.fillParentName || p.fillJoined || p.correctJoined)) return `Will update ${p.row.name}`
+  return null
+}
 const chunk = <T,>(items: T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size))
 
 /** Admins and managers: bring a venue's students in from a Pebble register
@@ -60,6 +68,10 @@ export default function ImportStudents() {
   const [busy, setBusy] = useState(false)
   const importing = useRef(false)
   const [result, setResult] = useState<string[] | null>(null)
+  /** Surname typed for a blocked row, keyed by row index in the file. */
+  const [surnames, setSurnames] = useState<Record<number, string>>({})
+  /** Row indexes the user chose to skip. Skipped rows are never imported. */
+  const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set())
 
   useEffect(() => {
     void supabase.from('subscriptions').select('*').order('id').then(({ data, error }) => {
@@ -109,6 +121,8 @@ export default function ImportStudents() {
 
   async function onFile(file: File | undefined) {
     setResult(null)
+    setSurnames({})
+    setSkipped(new Set())
     if (!file) return
     setReading(true)
     setParsed(null)
@@ -131,20 +145,23 @@ export default function ImportStudents() {
   }
 
   const slot = day ? { day, time: time || null } : null
-  const plans = useMemo(() => (parsed && existing ? planImport(parsed.rows, existing, slot) : []), [parsed, existing, slot?.day, slot?.time]) // eslint-disable-line react-hooks/exhaustive-deps
+  const plans = useMemo(() => (parsed && existing ? planImport(parsed.rows, existing, slot, surnames) : []), [parsed, existing, slot?.day, slot?.time, surnames]) // eslint-disable-line react-hooks/exhaustive-deps
+  const importablePlans = useMemo(() => plans.filter((_, i) => !skipped.has(i)), [plans, skipped])
   const counts = useMemo(() => {
     const c: Record<PlanAction, number> = { create: 0, add_session: 0, unchanged: 0, duplicate_in_file: 0, needs_attention: 0 }
-    plans.forEach((p) => c[p.action]++)
+    importablePlans.forEach((p) => c[p.action]++)
     return c
-  }, [plans])
-  const fills = plans.filter((p) => p.fillDob || p.fillContact || p.fillParentName || p.fillJoined).length
-  const corrections = plans.filter((p) => p.correctJoined).length
+  }, [importablePlans])
+  const fills = importablePlans.filter((p) => p.fillDob || p.fillContact || p.fillParentName || p.fillJoined).length
+  const corrections = importablePlans.filter((p) => p.correctJoined).length
+  /** Blocked rows that still need a surname or to be skipped. */
+  const unresolved = importablePlans.filter((p) => p.action === 'duplicate_in_file' || p.action === 'needs_attention').length
 
-  const creates = plans.filter((p) => p.action === 'create')
+  const creates = importablePlans.filter((p) => p.action === 'create')
   const tickets = Object.keys(ticketMap)
   const unmapped = creates.some((p) => ticketMap[p.row.ticket ?? NO_TICKET] === '')
   const nothingToDo = counts.create + counts.add_session + fills + corrections === 0
-  const canImport = Boolean(parsed && !parsed.error && existing && centreId && !reading && !unmapped && !nothingToDo && !busy)
+  const canImport = Boolean(parsed && !parsed.error && existing && centreId && !reading && !unmapped && !nothingToDo && !busy && unresolved === 0)
 
   async function run() {
     if (importing.current || !canImport || !parsed || !existing) return
@@ -175,7 +192,7 @@ export default function ImportStudents() {
       if (slot?.day && slot?.time) {
         const slotRows = [
           ...newRows.map((r) => ({ student_id: r.id, pattern: 'EVERY_WEEK' })),
-          ...plans.filter((p) => p.action === 'add_session' && p.existing).map((p) => ({ student_id: p.existing!.id, pattern: p.existing!.attendance_pattern === 'fortnightly' ? 'A' : 'EVERY_WEEK' })),
+          ...importablePlans.filter((p) => p.action === 'add_session' && p.existing).map((p) => ({ student_id: p.existing!.id, pattern: p.existing!.attendance_pattern === 'fortnightly' ? 'A' : 'EVERY_WEEK' })),
         ].map((r) => ({ student_id: r.student_id, day_of_week: slot.day, start_time: slot.time, week_pattern: r.pattern, active: true }))
         for (const part of chunk(slotRows, 100)) {
           const { error } = await supabase.from('student_schedules').insert(part)
@@ -188,7 +205,7 @@ export default function ImportStudents() {
 
       let filled = 0
       let corrected = 0
-      for (const p of plans.filter((x) => x.existing && (x.fillDob || x.fillContact || x.fillParentName || x.fillJoined || x.correctJoined))) {
+      for (const p of importablePlans.filter((x) => x.existing && (x.fillDob || x.fillContact || x.fillParentName || x.fillJoined || x.correctJoined))) {
         const patch: Record<string, string | null> = {}
         if (p.fillDob) patch.date_of_birth = p.row.dob
         if (p.fillContact) patch.parent_contact = contactFor(p.row)
@@ -321,22 +338,57 @@ export default function ImportStudents() {
                   ))}
                   {fills > 0 && <span className="badge">{fills} with missing details to fill in</span>}
                   {corrections > 0 && <span className="badge">{corrections} date joined to correct</span>}
+                  {skipped.size > 0 && <span className="badge">{skipped.size} skipped</span>}
                 </div>
                 <ul className="divide-y divide-slate-100 text-sm">
-                  {plans.map((p) => (
-                    <li key={p.row.rowNumber} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="font-medium">{p.row.name}</span>
-                        <span className="text-xs text-slate-600"> · {p.row.ticket ?? 'no ticket'}</span>
-                        {(p.reason || p.row.warnings.length > 0) && (
-                          <div className="text-xs text-amber-700">{[p.reason, ...p.row.warnings].filter(Boolean).join(' · ')}</div>
+                  {plans.map((p, i) => {
+                    const isSkipped = skipped.has(i)
+                    const surname = (surnames[i] ?? '').trim()
+                    const blocked = p.action === 'duplicate_in_file' || p.action === 'needs_attention'
+                    // A blocked row keeps its input until it resolves, so the
+                    // surname can still be corrected afterwards.
+                    const needsDecision = !isSkipped && (blocked || surname !== '')
+                    const line = !isSkipped && !blocked ? willLine(p) : null
+                    return (
+                      <li key={p.row.rowNumber} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-medium">{p.row.name}</span>
+                          <span className="text-xs text-slate-600"> · {p.row.ticket ?? 'no ticket'}</span>
+                          {(p.reason || p.row.warnings.length > 0) && (
+                            <div className="text-xs text-amber-700">{[p.reason, ...p.row.warnings].filter(Boolean).join(' · ')}</div>
+                          )}
+                          {line && <div className="text-xs text-slate-600">{line}</div>}
+                          {isSkipped && <div className="text-xs text-slate-600">Skipped — won’t be imported.</div>}
+                        </div>
+                        {isSkipped ? (
+                          <span className="badge">Skipped</span>
+                        ) : needsDecision ? (
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className={`badge badge-dot ${ACTION_STYLE[p.action]}`}>{ACTION_LABEL[p.action]}</span>
+                            <label className="text-xs text-slate-600 flex items-center gap-1">
+                              Surname
+                              <input
+                                className="w-28 p-1 border border-slate-200 rounded-lg text-sm"
+                                placeholder="Surname"
+                                aria-label={`Surname for ${p.row.name}`}
+                                value={surnames[i] ?? ''}
+                                onChange={(e) => setSurnames((m) => ({ ...m, [i]: e.target.value }))}
+                                disabled={busy || reading}
+                              />
+                            </label>
+                            <button type="button" className="text-xs underline" onClick={() => setSkipped((s) => new Set(s).add(i))} disabled={busy || reading}>
+                              Skip
+                            </button>
+                          </span>
+                        ) : (
+                          <span className={`badge badge-dot ${ACTION_STYLE[p.action]}`}>{ACTION_LABEL[p.action]}</span>
                         )}
-                      </div>
-                      <span className={`badge badge-dot ${ACTION_STYLE[p.action]}`}>{ACTION_LABEL[p.action]}</span>
-                    </li>
-                  ))}
+                      </li>
+                    )
+                  })}
                 </ul>
                 {unmapped && <p className="text-xs text-amber-700 mt-3">Choose a subscription for every ticket above before importing.</p>}
+                {unresolved > 0 && <p className="text-xs text-amber-700 mt-3">{unresolved} row{unresolved === 1 ? '' : 's'} still need{unresolved === 1 ? 's' : ''} a surname or to be skipped before importing.</p>}
                 <div className="mt-4">
                   <BusyButton busy={busy} onClick={() => void run()} disabled={!canImport}>
                     Import {counts.create} new · {counts.add_session} session{counts.add_session === 1 ? '' : 's'}
