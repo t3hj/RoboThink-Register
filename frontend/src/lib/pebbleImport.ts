@@ -221,6 +221,71 @@ export interface ExistingStudent {
   slots: { day: string; time: string | null }[]
 }
 
+export interface MatchSuggestion {
+  student: ExistingStudent
+  reason: string
+}
+
+/** Levenshtein distance between two short strings. */
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0
+  const prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0]
+    prev[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const next = prev[j]
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1))
+      diag = next
+    }
+  }
+  return prev[b.length]
+}
+
+/** 0–1 similarity between two strings, 1 being identical. */
+const similarity = (a: string, b: string): number => {
+  const longest = Math.max(a.length, b.length)
+  return longest === 0 ? 1 : 1 - levenshtein(a, b) / longest
+}
+
+const nameTokens = (name: string): string[] => nameKey(name).split(' ').filter(Boolean)
+
+/** Emails stored inside a student's parent_contact ("mobile · email"). */
+const emailsIn = (contact: string | null): string[] =>
+  (contact ?? '').toLowerCase().match(/[^\s@]+@[^\s@]+/g)?.map((e) => e.replace(/[.,;]+$/, '')) ?? []
+
+/** Ranks the students a row might already be, strongest signal first: the
+ *  parent's email, then the first name, then how similar the names are.
+ *  Returns at most two candidates, each with a short reason; [] when nothing
+ *  looks plausible. Only a suggestion — the user confirms the link. */
+export function suggestMatches(row: PebbleRow, existing: ExistingStudent[], limit = 2): MatchSuggestion[] {
+  const rowEmails = [row.email, row.email2].filter(Boolean) as string[]
+  const rowTokens = nameTokens(row.name)
+  const firstToken = rowTokens[0] ?? ''
+  const rowSurname = rowTokens.slice(1).join(' ')
+  const scored = existing.map((student) => {
+    const studentTokens = nameTokens(student.full_name)
+    const emailMatch = rowEmails.some((e) => emailsIn(student.parent_contact).includes(e))
+    const firstNameMatch = firstToken !== '' && studentTokens[0] === firstToken
+    const firstNameSim = firstToken && studentTokens[0] ? similarity(firstToken, studentTokens[0]) : 0
+    const fullSim = similarity(nameKey(row.name), nameKey(student.full_name))
+    const shared = rowTokens.filter((t) => studentTokens.includes(t)).length
+    const overlap = shared / Math.max(rowTokens.length, studentTokens.length)
+    const surnameSim = rowSurname && studentTokens.length > 1 ? similarity(rowSurname, studentTokens.slice(1).join(' ')) : 0
+    const sharedSurname = rowTokens.slice(1).some((t) => studentTokens.slice(1).includes(t))
+    const qualifies = emailMatch || firstNameMatch || firstNameSim >= 0.8 || fullSim >= 0.7 || overlap >= 0.5
+    const score = (emailMatch ? 1000 : 0) + (firstNameMatch ? 100 : firstNameSim * 50) + fullSim * 20 + overlap * 20
+    const reasons: string[] = []
+    if (emailMatch) reasons.push('same parent email')
+    if (firstNameMatch) reasons.push('same first name')
+    else if (firstNameSim >= 0.8) reasons.push('similar first name')
+    if (sharedSurname || surnameSim >= 0.6) reasons.push('similar surname')
+    if (reasons.length === 0) reasons.push('similar name')
+    return { student, reason: reasons.join(', '), score, qualifies }
+  })
+  return scored.filter((s) => s.qualifies).sort((a, b) => b.score - a.score).slice(0, limit).map(({ student, reason }) => ({ student, reason }))
+}
+
 export type PlanAction = 'create' | 'add_session' | 'unchanged' | 'duplicate_in_file' | 'needs_attention'
 
 export interface RowPlan {
@@ -242,6 +307,19 @@ export interface RowPlan {
 const sameSlot = (a: { day: string; time: string | null }, b: { day: string; time: string | null }) =>
   a.day === b.day && (a.time ?? '').slice(0, 5) === (b.time ?? '').slice(0, 5)
 
+/** The plan for a row matched to an existing student — by name or by a
+ *  manual link. Fills only where the student has nothing stored; a start
+ *  date that differs from the stored date joined is a correction. */
+const updatePlan = (row: PebbleRow, match: ExistingStudent, slot: { day: string; time: string | null } | null): RowPlan => {
+  const fillDob = Boolean(row.dob && !match.date_of_birth)
+  const fillContact = Boolean(contactFor(row) && !match.parent_contact)
+  const fillParentName = Boolean(row.parentName && !match.parent_name)
+  const fillJoined = Boolean(row.startDate && !match.date_joined)
+  const correctJoined = Boolean(row.startDate && match.date_joined && row.startDate !== match.date_joined)
+  const hasSlot = !slot || match.slots.some((s) => sameSlot(s, slot))
+  return { row, action: hasSlot ? 'unchanged' : 'add_session', existing: match, fillDob, fillContact, fillParentName, fillJoined, correctJoined }
+}
+
 /** Decides, for each row, whether to create a student, add a session to an
  *  existing one, or leave it alone. Never overwrites existing details: DOB,
  *  contact and parent name are only filled where the student has none. The
@@ -251,12 +329,20 @@ const sameSlot = (a: { day: string; time: string | null }, b: { day: string; tim
  *  `surnameOverrides` maps a row index to a surname the user typed for that
  *  row. The row is planned under its full name ("Aarav" + "Sharma"), and the
  *  same duplicate and ambiguity checks run on the overridden names, so two
- *  rows given the same surname stay blocked as duplicates. */
+ *  rows given the same surname stay blocked as duplicates.
+ *
+ *  `manualLinks` maps a row index to the id of an existing student the user
+ *  said the row is. A linked row is planned as an update against that
+ *  student, with the same fills and correction as a name match; unlinking
+ *  returns it to a create. A link is the user's word, so it wins over the
+ *  duplicate check — but the row still counts as seen, so a later identical
+ *  row is flagged as a duplicate. */
 export function planImport(
   rows: PebbleRow[],
   existing: ExistingStudent[],
   slot: { day: string; time: string | null } | null,
   surnameOverrides?: Record<number, string>,
+  manualLinks?: Record<number, string>,
 ): RowPlan[] {
   const effectiveRows = rows.map((row, i) => {
     const surname = cleanName(surnameOverrides?.[i] ?? '')
@@ -267,11 +353,20 @@ export function planImport(
     const key = nameKey(s.full_name)
     byName.set(key, [...(byName.get(key) ?? []), s])
   }
+  const byId = new Map(existing.map((s) => [s.id, s]))
   const seen = new Set<string>()
 
-  return effectiveRows.map((row): RowPlan => {
+  return effectiveRows.map((row, i): RowPlan => {
     const key = nameKey(row.name)
     const fileKey = `${key}|${row.dob ?? ''}`
+    const linked = manualLinks?.[i] ? byId.get(manualLinks[i]) : undefined
+    if (linked) {
+      seen.add(fileKey)
+      if (!linked.active) {
+        return { row, action: 'needs_attention', existing: linked, fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false, reason: 'Matches an inactive student, so left alone' }
+      }
+      return updatePlan(row, linked, slot)
+    }
     if (seen.has(fileKey) || seen.has(`${key}|`) || (!row.dob && [...seen].some((k) => k.startsWith(`${key}|`)))) {
       return { row, action: 'duplicate_in_file', fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false, reason: 'Appears twice in this file' }
     }
@@ -292,13 +387,7 @@ export function planImport(
     if (!match.active) {
       return { row, action: 'needs_attention', existing: match, fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false, reason: 'Matches an inactive student, so left alone' }
     }
-    const fillDob = Boolean(row.dob && !match.date_of_birth)
-    const fillContact = Boolean(contactFor(row) && !match.parent_contact)
-    const fillParentName = Boolean(row.parentName && !match.parent_name)
-    const fillJoined = Boolean(row.startDate && !match.date_joined)
-    const correctJoined = Boolean(row.startDate && match.date_joined && row.startDate !== match.date_joined)
-    const hasSlot = !slot || match.slots.some((s) => sameSlot(s, slot))
-    return { row, action: hasSlot ? 'unchanged' : 'add_session', existing: match, fillDob, fillContact, fillParentName, fillJoined, correctJoined }
+    return updatePlan(row, match, slot)
   })
 }
 

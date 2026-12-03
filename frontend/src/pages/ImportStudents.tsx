@@ -13,8 +13,10 @@ import {
   contactFor,
   parsePebbleSheet,
   planImport,
+  suggestMatches,
   suggestSubscriptionId,
   type ExistingStudent,
+  type MatchSuggestion,
   type PebbleParseResult,
   type PlanAction,
   type RowPlan,
@@ -36,11 +38,13 @@ const ACTION_STYLE: Record<PlanAction, string> = {
   needs_attention: 'badge-absent',
 }
 const NO_TICKET = '(no ticket)'
-/** What a row with a surname typed for it will do once imported. */
+/** What a row will do once imported. A linked row is named by the student
+ *  it was linked to, not the spelling in the file. */
 const willLine = (p: RowPlan): string | null => {
+  const name = p.existing?.full_name ?? p.row.name
   if (p.action === 'create') return `Will create ${p.row.name}`
-  if (p.action === 'add_session') return `Will add a session for ${p.row.name}`
-  if (p.action === 'unchanged' && (p.fillDob || p.fillContact || p.fillParentName || p.fillJoined || p.correctJoined)) return `Will update ${p.row.name}`
+  if (p.action === 'add_session') return `Will add a session for ${name}`
+  if (p.action === 'unchanged' && (p.fillDob || p.fillContact || p.fillParentName || p.fillJoined || p.correctJoined)) return `Will update ${name}`
   return null
 }
 const chunk = <T,>(items: T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size))
@@ -72,6 +76,10 @@ export default function ImportStudents() {
   const [surnames, setSurnames] = useState<Record<number, string>>({})
   /** Row indexes the user chose to skip. Skipped rows are never imported. */
   const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set())
+  /** Row indexes the user linked to an existing student, by that student's id. */
+  const [manualLinks, setManualLinks] = useState<Record<number, string>>({})
+  /** Search text for picking an existing student, keyed by row index. */
+  const [linkSearch, setLinkSearch] = useState<Record<number, string>>({})
 
   useEffect(() => {
     void supabase.from('subscriptions').select('*').order('id').then(({ data, error }) => {
@@ -123,6 +131,8 @@ export default function ImportStudents() {
     setResult(null)
     setSurnames({})
     setSkipped(new Set())
+    setManualLinks({})
+    setLinkSearch({})
     if (!file) return
     setReading(true)
     setParsed(null)
@@ -145,7 +155,16 @@ export default function ImportStudents() {
   }
 
   const slot = day ? { day, time: time || null } : null
-  const plans = useMemo(() => (parsed && existing ? planImport(parsed.rows, existing, slot, surnames) : []), [parsed, existing, slot?.day, slot?.time, surnames]) // eslint-disable-line react-hooks/exhaustive-deps
+  const plans = useMemo(() => (parsed && existing ? planImport(parsed.rows, existing, slot, surnames, manualLinks) : []), [parsed, existing, slot?.day, slot?.time, surnames, manualLinks]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** Suggested matches for rows that look new, keyed by row index. */
+  const suggestions = useMemo(() => {
+    const map = new Map<number, MatchSuggestion[]>()
+    if (!existing) return map
+    plans.forEach((p, i) => {
+      if (p.action === 'create') map.set(i, suggestMatches(p.row, existing))
+    })
+    return map
+  }, [plans, existing])
   const importablePlans = useMemo(() => plans.filter((_, i) => !skipped.has(i)), [plans, skipped])
   const counts = useMemo(() => {
     const c: Record<PlanAction, number> = { create: 0, add_session: 0, unchanged: 0, duplicate_in_file: 0, needs_attention: 0 }
@@ -349,6 +368,13 @@ export default function ImportStudents() {
                     // surname can still be corrected afterwards.
                     const needsDecision = !isSkipped && (blocked || surname !== '')
                     const line = !isSkipped && !blocked ? willLine(p) : null
+                    const linkedId = manualLinks[i]
+                    const linkedStudent = linkedId ? existing?.find((s) => s.id === linkedId) : undefined
+                    const sugs = suggestions.get(i) ?? []
+                    const query = (linkSearch[i] ?? '').trim()
+                    const searchResults = query && existing
+                      ? existing.filter((s) => s.full_name.toLowerCase().includes(query.toLowerCase()) && !sugs.some((g) => g.student.id === s.id)).slice(0, 5)
+                      : []
                     return (
                       <li key={p.row.rowNumber} className="py-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
@@ -383,6 +409,53 @@ export default function ImportStudents() {
                         ) : (
                           <span className={`badge badge-dot ${ACTION_STYLE[p.action]}`}>{ACTION_LABEL[p.action]}</span>
                         )}
+                        {!isSkipped && linkedStudent ? (
+                          <div className="w-full text-xs text-slate-600">
+                            {`Linked to ${linkedStudent.full_name} — this row will update them, not create a new student.`}
+                            <button
+                              type="button"
+                              className="underline ml-2"
+                              onClick={() => setManualLinks((m) => { const next = { ...m }; delete next[i]; return next })}
+                              disabled={busy || reading}
+                            >
+                              Unlink
+                            </button>
+                          </div>
+                        ) : !isSkipped && p.action === 'create' ? (
+                          <div className="w-full space-y-2">
+                            {sugs.map((s) => (
+                              <div key={s.student.id} className="flex flex-wrap items-center gap-2 text-xs">
+                                <span>{`Is this ${s.student.full_name}? (${s.reason})`}</span>
+                                <button type="button" className="underline" onClick={() => setManualLinks((m) => ({ ...m, [i]: s.student.id }))} disabled={busy || reading}>
+                                  Yes, this is them
+                                </button>
+                              </div>
+                            ))}
+                            <label className="text-xs text-slate-600 flex items-center gap-1">
+                              Or search
+                              <input
+                                className="w-40 p-1 border border-slate-200 rounded-lg text-sm"
+                                placeholder="Search students…"
+                                aria-label={`Search students for ${p.row.name}`}
+                                value={linkSearch[i] ?? ''}
+                                onChange={(e) => setLinkSearch((m) => ({ ...m, [i]: e.target.value }))}
+                                disabled={busy || reading}
+                              />
+                            </label>
+                            {searchResults.length > 0 && (
+                              <div className="space-y-1">
+                                {searchResults.map((s) => (
+                                  <div key={s.id} className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span>{s.full_name}</span>
+                                    <button type="button" className="underline" onClick={() => setManualLinks((m) => ({ ...m, [i]: s.id }))} disabled={busy || reading}>
+                                      Link
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
                       </li>
                     )
                   })}
