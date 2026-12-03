@@ -80,6 +80,8 @@ export default function ImportStudents() {
   const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set())
   /** Row indexes the user linked to an existing student, by that student's id. */
   const [manualLinks, setManualLinks] = useState<Record<number, string>>({})
+  /** Row indexes the user chose to make new instead of updating the match. */
+  const [forceCreate, setForceCreate] = useState<ReadonlySet<number>>(new Set())
   /** Search text for picking an existing student, keyed by row index. */
   const [linkSearch, setLinkSearch] = useState<Record<number, string>>({})
 
@@ -142,6 +144,7 @@ export default function ImportStudents() {
     setSurnames({})
     setSkipped(new Set())
     setManualLinks({})
+    setForceCreate(new Set())
     setLinkSearch({})
     if (!file) return
     setReading(true)
@@ -165,11 +168,26 @@ export default function ImportStudents() {
   }
 
   const slot = day ? { day, time: time || null } : null
-  const plans = useMemo(() => (parsed && existing ? planImport(parsed.rows, existing, slot, surnames, manualLinks) : []), [parsed, existing, slot?.day, slot?.time, surnames, manualLinks]) // eslint-disable-line react-hooks/exhaustive-deps
+  const plans = useMemo(() => (parsed && existing ? planImport(parsed.rows, existing, slot, surnames, manualLinks, forceCreate) : []), [parsed, existing, slot?.day, slot?.time, surnames, manualLinks, forceCreate]) // eslint-disable-line react-hooks/exhaustive-deps
   /** Suggested matches for rows that look new, keyed by row index. */
   const levelById = useMemo(() => new Map(levels.map((l) => [l.id, l.name])), [levels])
   /** Bracketed line that tells two same-named students apart. */
   const detailFor = (s: ExistingStudent) => studentDetail(s, s.current_level_id != null ? levelById.get(s.current_level_id) ?? null : null)
+  /** Point a row at a different student, clearing any make-new choice. */
+  const linkRow = (i: number, id: string) => {
+    setManualLinks((m) => ({ ...m, [i]: id }))
+    setForceCreate((s) => { if (!s.has(i)) return s; const next = new Set(s); next.delete(i); return next })
+  }
+  /** Drop both overrides for a row, returning it to its name match (or a create). */
+  const clearOverrides = (i: number) => {
+    setManualLinks((m) => { if (!(i in m)) return m; const next = { ...m }; delete next[i]; return next })
+    setForceCreate((s) => { if (!s.has(i)) return s; const next = new Set(s); next.delete(i); return next })
+  }
+  /** Make a matched row a new student instead of updating the match. */
+  const makeNew = (i: number) => {
+    setForceCreate((s) => new Set(s).add(i))
+    setManualLinks((m) => { if (!(i in m)) return m; const next = { ...m }; delete next[i]; return next })
+  }
   const suggestions = useMemo(() => {
     const map = new Map<number, MatchSuggestion[]>()
     if (!existing) return map
@@ -383,10 +401,13 @@ export default function ImportStudents() {
                     const line = !isSkipped && !blocked ? willLine(p) : null
                     const linkedId = manualLinks[i]
                     const linkedStudent = linkedId ? existing?.find((s) => s.id === linkedId) : undefined
+                    const isForcedNew = forceCreate.has(i)
+                    /** A row the import matched by name — not one the user linked. */
+                    const isNameMatched = !linkedId && !isForcedNew && (p.action === 'unchanged' || p.action === 'add_session') && Boolean(p.existing)
                     const sugs = suggestions.get(i) ?? []
                     const query = (linkSearch[i] ?? '').trim()
                     const searchResults = query && existing
-                      ? existing.filter((s) => s.full_name.toLowerCase().includes(query.toLowerCase()) && !sugs.some((g) => g.student.id === s.id)).slice(0, 5)
+                      ? existing.filter((s) => s.full_name.toLowerCase().includes(query.toLowerCase()) && s.id !== p.existing?.id && !sugs.some((g) => g.student.id === s.id)).slice(0, 5)
                       : []
                     return (
                       <li key={p.row.rowNumber} className="py-2 flex flex-wrap items-center justify-between gap-2">
@@ -433,18 +454,56 @@ export default function ImportStudents() {
                             <button
                               type="button"
                               className="underline ml-2"
-                              onClick={() => setManualLinks((m) => { const next = { ...m }; delete next[i]; return next })}
+                              onClick={() => clearOverrides(i)}
                               disabled={busy || reading}
                             >
                               Unlink
                             </button>
                           </div>
+                        ) : !isSkipped && isNameMatched ? (
+                          <div className="w-full space-y-2">
+                            <div className="text-xs text-slate-600">{`Matched to ${p.existing!.full_name} ${detailFor(p.existing!)}`}</div>
+                            <label className="text-xs text-slate-600 flex items-center gap-1">
+                              Change
+                              <input
+                                className="w-40 p-1 border border-slate-200 rounded-lg text-sm"
+                                placeholder="Search students…"
+                                aria-label={`Change the match for ${p.row.name}`}
+                                value={linkSearch[i] ?? ''}
+                                onChange={(e) => setLinkSearch((m) => ({ ...m, [i]: e.target.value }))}
+                                disabled={busy || reading}
+                              />
+                            </label>
+                            {searchResults.length > 0 && (
+                              <div className="space-y-1">
+                                {searchResults.map((s) => (
+                                  <div key={s.id} className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span>{`${s.full_name} ${detailFor(s)}`}</span>
+                                    <button type="button" className="underline" onClick={() => linkRow(i, s.id)} disabled={busy || reading}>
+                                      Link
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <button type="button" className="text-xs underline" onClick={() => makeNew(i)} disabled={busy || reading}>
+                              Create as new student instead
+                            </button>
+                          </div>
                         ) : !isSkipped && p.action === 'create' ? (
                           <div className="w-full space-y-2">
+                            {isForcedNew && (
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <span>You chose to make this a new student.</span>
+                                <button type="button" className="underline" onClick={() => clearOverrides(i)} disabled={busy || reading}>
+                                  Undo
+                                </button>
+                              </div>
+                            )}
                             {sugs.map((s) => (
                               <div key={s.student.id} className="flex flex-wrap items-center gap-2 text-xs">
                                 <span>{`Is this ${s.student.full_name} ${detailFor(s.student)}? (${s.reason})`}</span>
-                                <button type="button" className="underline" onClick={() => setManualLinks((m) => ({ ...m, [i]: s.student.id }))} disabled={busy || reading}>
+                                <button type="button" className="underline" onClick={() => linkRow(i, s.student.id)} disabled={busy || reading}>
                                   Yes, this is them
                                 </button>
                               </div>
@@ -465,7 +524,7 @@ export default function ImportStudents() {
                                 {searchResults.map((s) => (
                                   <div key={s.id} className="flex flex-wrap items-center gap-2 text-xs">
                                     <span>{`${s.full_name} ${detailFor(s)}`}</span>
-                                    <button type="button" className="underline" onClick={() => setManualLinks((m) => ({ ...m, [i]: s.id }))} disabled={busy || reading}>
+                                    <button type="button" className="underline" onClick={() => linkRow(i, s.id)} disabled={busy || reading}>
                                       Link
                                     </button>
                                   </div>

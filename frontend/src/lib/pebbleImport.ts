@@ -360,14 +360,20 @@ const updatePlan = (row: PebbleRow, match: ExistingStudent, slot: { day: string;
  *  said the row is. A linked row is planned as an update against that
  *  student, with the same fills and correction as a name match; unlinking
  *  returns it to a create. A link is the user's word, so it wins over the
- *  duplicate check — but the row still counts as seen, so a later identical
- *  row is flagged as a duplicate. */
+ *  duplicate check — and over a name match to a different student. The row
+ *  still counts as seen, so a later identical row is flagged as a duplicate.
+ *
+ *  `forceCreate` holds row indexes the user chose to make new instead. Such
+ *  a row is planned as a create even though its name matches an existing
+ *  student, under its surname-overridden name when one was typed. It still
+ *  counts as seen, so a later identical row is flagged as a duplicate. */
 export function planImport(
   rows: PebbleRow[],
   existing: ExistingStudent[],
   slot: { day: string; time: string | null } | null,
   surnameOverrides?: Record<number, string>,
   manualLinks?: Record<number, string>,
+  forceCreate?: ReadonlySet<number>,
 ): RowPlan[] {
   const effectiveRows = rows.map((row, i) => {
     const surname = cleanName(surnameOverrides?.[i] ?? '')
@@ -396,6 +402,13 @@ export function planImport(
       return { row, action: 'duplicate_in_file', fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false, reason: 'Appears twice in this file' }
     }
     seen.add(fileKey)
+
+    // The user chose to make this row a new student instead of updating the
+    // one its name matches. Checked after the duplicate check, so this row
+    // still counts as seen.
+    if (forceCreate?.has(i)) {
+      return { row, action: 'create', fillDob: false, fillContact: false, fillParentName: false, fillJoined: false, correctJoined: false }
+    }
 
     // A different recorded date of birth means a different child with the same name.
     let candidates = (byName.get(key) ?? []).filter((s) => !(row.dob && s.date_of_birth && s.date_of_birth !== row.dob))

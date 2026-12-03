@@ -367,6 +367,53 @@ describe('planImport with manual links', () => {
   })
 })
 
+describe('planImport with changed matches', () => {
+  const slot = { day: 'Tuesday', time: '15:15' }
+  const student = (over: Partial<ExistingStudent> & { full_name: string }): ExistingStudent => ({
+    id: over.full_name, date_of_birth: null, parent_contact: null, parent_name: null, date_joined: null, active: true, slots: [], ...over,
+  })
+  const r = (name: string, dob: string | null = null) => ({ rowNumber: 1, name, dob, ticket: null, mobile: '07700900001', email: null, mobile2: null, email2: null, parentName: null, startDate: null, warnings: [] })
+
+  it('a manual link overrides a name match to a different student', () => {
+    const row = { ...r('Krish Patel'), parentName: 'Mum Example', startDate: '2024-09-12' }
+    const existingStudents = [
+      student({ full_name: 'Krish Patel', id: 'patel', date_joined: '2024-09-12', slots: [{ day: 'Tuesday', time: '15:15:00' }] }),
+      student({ full_name: 'Krish Sharma', id: 'sharma', date_joined: '2026-09-01', slots: [{ day: 'Tuesday', time: '15:15:00' }] }),
+    ]
+    const plan = planImport([row], existingStudents, slot, undefined, { 0: 'sharma' })[0]
+    expect(plan.action).toBe('unchanged')
+    expect(plan.existing?.id).toBe('sharma')
+    expect(plan.fillParentName).toBe(true)
+    expect(plan.correctJoined).toBe(true)
+  })
+
+  it('force-create turns a matched row into a create', () => {
+    const plan = planImport([r('Krish Patel')], [student({ full_name: 'Krish Patel', id: 'patel', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot, undefined, undefined, new Set([0]))[0]
+    expect(plan.action).toBe('create')
+    expect(plan.existing).toBeUndefined()
+  })
+
+  it('force-create uses the surname-overridden name', () => {
+    const plan = planImport([r('Krish')], [student({ full_name: 'Krish Patel', id: 'patel' })], slot, { 0: 'Patel' }, undefined, new Set([0]))[0]
+    expect(plan.action).toBe('create')
+    expect(plan.row.name).toBe('Krish Patel')
+  })
+
+  it('a forced-create row still counts as seen, so a later identical row is a duplicate', () => {
+    const plans = planImport([r('Krish Patel'), r('Krish Patel')], [student({ full_name: 'Krish Patel', id: 'patel' })], slot, undefined, undefined, new Set([0]))
+    expect(plans.map((p) => p.action)).toEqual(['create', 'duplicate_in_file'])
+  })
+
+  it('removing the override returns the row to its name match', () => {
+    const row = r('Krish Patel')
+    const existingStudents = [student({ full_name: 'Krish Patel', id: 'patel', slots: [{ day: 'Tuesday', time: '15:15:00' }] })]
+    expect(planImport([row], existingStudents, slot, undefined, { 0: 'gone' })[0].action).toBe('unchanged')
+    expect(planImport([row], existingStudents, slot, undefined, undefined, new Set([0]))[0].action).toBe('create')
+    expect(planImport([row], existingStudents, slot)[0].action).toBe('unchanged')
+    expect(planImport([row], existingStudents, slot)[0].existing?.id).toBe('patel')
+  })
+})
+
 describe('Pebble export variations', () => {
   it('finds the child column after booking reference columns', () => {
     const p = parsePebbleSheet([
