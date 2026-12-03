@@ -1,8 +1,9 @@
-// Reads a Pebble "activity register" spreadsheet and plans which students to
-// create or update. Pure functions only (no network), so it is easy to test.
+// Reads a student spreadsheet — a Pebble register download or the manager's
+// tracker — and plans which students to create or update. Pure functions
+// only (no network), so it is easy to test.
 //
 // PRIVACY: only the columns in USED_COLUMNS are ever read. Everything else
-// Pebble includes (medical, SEN, photo permission, marketing opt-in, customer
+// the file includes (medical, SEN, photo permission, marketing opt-in, customer
 // name, year group, ...) is deliberately ignored and never leaves the browser.
 
 import { dayName } from './dates'

@@ -51,7 +51,7 @@ const NAV: { to: string; label: string; end?: boolean; roles: Role[]; brands?: B
   { to: '/register', label: "Today's Register", roles: ['admin', 'instructor'] },
   { to: '/students', label: 'Students', roles: ['admin', 'instructor', 'management'] },
   { to: '/requests', label: 'Student requests', roles: ['admin', 'instructor', 'management'] },
-  { to: '/import', label: 'Import from Pebble', roles: ['admin', 'management'] },
+  { to: '/import', label: 'Import students', roles: ['admin', 'management'] },
   { to: '/curriculum', label: 'Curriculum', roles: ['admin', 'instructor'] },
   { to: '/reports', label: 'Reports', roles: ['admin', 'instructor'] },
   { to: '/analytics', label: 'Analytics', roles: ['admin', 'instructor'] },
