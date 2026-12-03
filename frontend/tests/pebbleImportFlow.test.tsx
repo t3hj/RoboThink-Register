@@ -131,6 +131,58 @@ it('adds the session to the linked student instead of creating one', async () =>
   expect(mock.schedules).toHaveBeenCalledTimes(1)
   expect(mock.schedules.mock.calls[0][0][0]).toMatchObject({ student_id: 'sharma', day_of_week: 'Saturday', start_time: '10:00' })
 })
+it('lets a matched row be changed to a different student, and updates that student', async () => {
+  mock.read.mockResolvedValue([['child', 'ticket', 'email'], ['Krish Patel', 'Full Term Ticket', 'mum@example.com']])
+  mock.load.mockResolvedValue({ data: [
+    { id: 'patel', full_name: 'Krish Patel', active: true, parent_contact: null, student_schedules: [] },
+    { id: 'sharma', full_name: 'Krish Sharma', active: true, parent_contact: null, student_schedules: [] },
+  ], error: null })
+  await mountAndRead()
+  expect(JSON.stringify(renderer.toJSON())).toContain('Matched to Krish Patel')
+  expect(JSON.stringify(renderer.toJSON())).toContain('Will update Krish Patel')
+  const search = renderer.root.findByProps({ placeholder: 'Search students…' })
+  await act(async () => { search.props.onChange({ target: { value: 'Sharma' } }) })
+  await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Link')!.props.onClick() })
+  expect(JSON.stringify(renderer.toJSON())).toContain('Linked to Krish Sharma')
+  expect(JSON.stringify(renderer.toJSON())).toContain('Will update Krish Sharma')
+  await act(async () => importButton().props.onClick())
+  expect(mock.insert).not.toHaveBeenCalled()
+  expect(mock.update).toHaveBeenCalledTimes(1)
+  expect(mock.update.mock.calls[0][0]).toMatchObject({ parent_contact: 'mum@example.com' })
+  expect(mock.update.mock.calls[0][1]).toBe('sharma')
+})
+it('lets a matched row be made new instead, and creates it', async () => {
+  mock.read.mockResolvedValue([['child', 'ticket', 'email'], ['Krish Patel', 'Full Term Ticket', 'mum@example.com']])
+  mock.load.mockResolvedValue({ data: [{ id: 'patel', full_name: 'Krish Patel', active: true, parent_contact: null, student_schedules: [] }], error: null })
+  await mountAndRead()
+  expect(JSON.stringify(renderer.toJSON())).toContain('Matched to Krish Patel')
+  await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Create as new student instead')!.props.onClick() })
+  expect(JSON.stringify(renderer.toJSON())).toContain('You chose to make this a new student.')
+  expect(JSON.stringify(renderer.toJSON())).toContain('Will create Krish Patel')
+  await act(async () => importButton().props.onClick())
+  expect(mock.insert).toHaveBeenCalledTimes(1)
+  expect(mock.insert.mock.calls[0][0][0]).toMatchObject({ full_name: 'Krish Patel' })
+  expect(mock.update).not.toHaveBeenCalled()
+})
+it('undoing a change returns the row to its original name match', async () => {
+  mock.read.mockResolvedValue([['child', 'ticket', 'email'], ['Krish Patel', 'Full Term Ticket', 'mum@example.com']])
+  mock.load.mockResolvedValue({ data: [
+    { id: 'patel', full_name: 'Krish Patel', active: true, parent_contact: null, student_schedules: [] },
+    { id: 'sharma', full_name: 'Krish Sharma', active: true, parent_contact: null, student_schedules: [] },
+  ], error: null })
+  await mountAndRead()
+  const search = renderer.root.findByProps({ placeholder: 'Search students…' })
+  await act(async () => { search.props.onChange({ target: { value: 'Sharma' } }) })
+  await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Link')!.props.onClick() })
+  expect(JSON.stringify(renderer.toJSON())).toContain('Linked to Krish Sharma')
+  await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Unlink')!.props.onClick() })
+  expect(JSON.stringify(renderer.toJSON())).toContain('Matched to Krish Patel')
+  await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Create as new student instead')!.props.onClick() })
+  expect(JSON.stringify(renderer.toJSON())).toContain('You chose to make this a new student.')
+  await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Undo')!.props.onClick() })
+  expect(JSON.stringify(renderer.toJSON())).toContain('Matched to Krish Patel')
+  expect(JSON.stringify(renderer.toJSON())).toContain('Will update Krish Patel')
+})
 it('allows a names-only export once staff choose its subscription and session', async () => {
   mock.read.mockResolvedValue([['Child name'], ['Ada Example']])
   await mountAndRead()
