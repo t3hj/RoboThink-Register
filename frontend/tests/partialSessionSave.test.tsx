@@ -17,7 +17,7 @@ let renderer: ReactTestRenderer
 const button = (name: string) => renderer.root.findAllByType('button').find((element) => element.children.filter((child) => typeof child === 'string').join('').trim() === name)!
 async function mount(kind: 'normal' | 'assessment' = 'normal') {
   const lesson = { id: 'lesson-a', level_id: 1, lesson_number: 1, title: 'Test lesson', lesson_kind: kind } as Lesson
-  await act(async () => { renderer = create(<SessionEntryRow student={{ id: 'student-a', full_name: 'Test Student', current_lesson_id: lesson.id, current_level_id: 1 } as Student} date="2026-10-29" dayLabel="Thursday" levels={[]} lessons={[lesson]} attendance={{ status: 'Arrived' } as Attendance} sessionsToday={[]} projects={[project]} plan={null} feedbackBySessionId={new Map()} previouslyCompleted={new Map()} onChanged={vi.fn()} />) })
+  await act(async () => { renderer = create(<SessionEntryRow student={{ id: 'student-a', full_name: 'Test Student', current_lesson_id: lesson.id, current_level_id: 1 } as Student} date="2026-10-29" dayLabel="Thursday" levels={[]} lessons={[lesson]} attendance={{ status: 'Arrived' } as Attendance} sessionsToday={[]} projects={[project]} plan={null} previouslyCompleted={new Map()} onChanged={vi.fn()} />) })
 }
 beforeEach(() => {
   backend.rpc.mockReset().mockResolvedValue({ data: 'saved-session', error: null })

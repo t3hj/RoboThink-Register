@@ -9,19 +9,19 @@ it('shows its count when collapsed and keeps child state when toggled or refresh
   const host = document.createElement('div'); document.body.append(host)
   const root = createRoot(host)
   function StatefulChild() { const [value, setValue] = useState(0); return <button onClick={() => setValue((old) => old + 1)}>Draft {value}</button> }
-  const panel = (count: number) => <CollapsiblePanel title="Feedback reminders" countLabel={`${count} outstanding`}><StatefulChild /></CollapsiblePanel>
+  const panel = (count: number) => <CollapsiblePanel title="Builds left aside" countLabel={`${count} to collect`}><StatefulChild /></CollapsiblePanel>
   try {
     await act(async () => root.render(panel(3)))
     const details = host.querySelector('details')!
     expect(details.open).toBe(false)
-    expect(details.querySelector('summary')!.textContent).toContain('3 outstanding')
+    expect(details.querySelector('summary')!.textContent).toContain('3 to collect')
     details.open = true
     await act(async () => host.querySelector('button')!.click())
     details.open = false
     await act(async () => root.render(panel(2)))
     expect(details.open).toBe(false)
     expect(host.querySelector('button')!.textContent).toBe('Draft 1')
-    expect(details.querySelector('summary')!.textContent).toContain('2 outstanding')
+    expect(details.querySelector('summary')!.textContent).toContain('2 to collect')
     details.open = true
     await act(async () => root.render(panel(1)))
     expect(details.open).toBe(true)

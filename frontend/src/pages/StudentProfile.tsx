@@ -8,7 +8,6 @@ import { useAuth } from '../lib/auth'
 import { PageHeader, LoadingPanel, ErrorPanel, EmptyState, StatusBadge, StatCard } from '../components/ui'
 import ChangeLessonControl from '../components/ChangeLessonControl'
 import AssessmentPanel from '../components/AssessmentPanel'
-import FeedbackControl from '../components/FeedbackControl'
 import StudentForm from '../components/StudentForm'
 import StartingLessonCard from '../components/StartingLessonCard'
 import StudentProjectsPanel from '../components/StudentProjectsPanel'
@@ -32,7 +31,6 @@ import type {
   Attendance,
   CreativeWeek,
   CreativeWeekNote,
-  FeedbackSheet,
   Level,
   Lesson,
   LessonRecord,
@@ -76,7 +74,6 @@ export default function StudentProfile() {
   const [assessmentPoints, setAssessmentPoints] = useState<AssessmentPoint[]>([])
   const [remediationPlanHistory, setRemediationPlanHistory] = useState<Pick<RemediationPlan, 'id' | 'assessment_id' | 'remediation_path'>[]>([])
   const [attendance, setAttendance] = useState<Attendance[]>([])
-  const [feedback, setFeedback] = useState<FeedbackSheet[]>([])
   const [projects, setProjects] = useState<StudentProject[]>([])
   const [lastOverride, setLastOverride] = useState<ProgressOverride | null>(null)
   const [levels, setLevels] = useState<Level[]>([])
@@ -103,7 +100,7 @@ export default function StudentProfile() {
     if (!id) return
     setLoading(true)
     setError(null)
-    const [sRes, pRes, planRes, lRes, rRes, aRes, pointRes, planHistoryRes, attRes, fRes, projectRes, ovRes, sessionsRes, cwRes, cwNotesRes, curriculum] = await Promise.all([
+    const [sRes, pRes, planRes, lRes, rRes, aRes, pointRes, planHistoryRes, attRes, projectRes, ovRes, sessionsRes, cwRes, cwNotesRes, curriculum] = await Promise.all([
       supabase.from('students').select('*, levels(name), subscriptions(name), centres(name), student_schedules(day_of_week,start_time,active)').eq('id', id).maybeSingle(),
       supabase.from('student_progress').select('*').eq('student_id', id).maybeSingle(),
       supabase
@@ -133,11 +130,6 @@ export default function StudentProfile() {
       supabase.from('remediation_plans').select('id,assessment_id,remediation_path').eq('student_id', id),
       fetchAllRows(() => supabase.from('attendance').select('*').eq('student_id', id).order('date', { ascending: false }).order('id')),
       supabase
-        .from('feedback_sheets')
-        .select('*, lesson_records(date, lesson_number, level_id, levels(name)), attended_sessions(date, session_number, outcome, lessons(title, lesson_number))')
-        .eq('student_id', id)
-        .order('created_at', { ascending: false }),
-      supabase
         .from('student_project_durations')
         .select('*')
         .eq('student_id', id)
@@ -159,7 +151,7 @@ export default function StudentProfile() {
       supabase.from('creative_week_notes').select('*').eq('student_id', id).order('updated_at', { ascending: false }),
       loadCurriculum(),
     ])
-    if (sRes.error || pRes.error || lRes.error || rRes.error || aRes.error || pointRes.error || planHistoryRes.error || attRes.error || fRes.error || projectRes.error || sessionsRes.error || cwRes.error || cwNotesRes.error) {
+    if (sRes.error || pRes.error || lRes.error || rRes.error || aRes.error || pointRes.error || planHistoryRes.error || attRes.error || projectRes.error || sessionsRes.error || cwRes.error || cwNotesRes.error) {
       setError(
         sRes.error?.message ??
           pRes.error?.message ??
@@ -169,7 +161,6 @@ export default function StudentProfile() {
           pointRes.error?.message ??
           planHistoryRes.error?.message ??
           attRes.error?.message ??
-          fRes.error?.message ??
           projectRes.error?.message ??
           sessionsRes.error?.message ??
           cwRes.error?.message ??
@@ -194,7 +185,6 @@ export default function StudentProfile() {
     setAssessmentPoints((pointRes.data ?? []) as AssessmentPoint[])
     setRemediationPlanHistory((planHistoryRes.data ?? []) as Pick<RemediationPlan, 'id' | 'assessment_id' | 'remediation_path'>[])
     setAttendance((attRes.data ?? []) as Attendance[])
-    setFeedback((fRes.data ?? []) as FeedbackSheet[])
     setProjects((projectRes.data ?? []) as StudentProject[])
     setCreativeWeeks((cwRes.data ?? []) as CreativeWeek[])
     setCreativeNotes((cwNotesRes.data ?? []) as CreativeWeekNote[])
@@ -321,7 +311,7 @@ export default function StudentProfile() {
   }
 
   async function removeHistorySession(session: ProfileSession) {
-    const confirmed = window.confirm('Remove this session and its linked feedback? The student will remain marked as attended for that date.')
+    const confirmed = window.confirm('Remove this session? The student will remain marked as attended for that date.')
     if (!confirmed) return
     setRemoveSessionId(session.id)
     const { error: removeError } = await supabase.rpc('delete_attended_session', { in_session_id: session.id })
@@ -330,7 +320,7 @@ export default function StudentProfile() {
       notify(removeError.message, 'error')
       return
     }
-    notify('Session and linked feedback removed', 'success')
+    notify('Session removed', 'success')
     await load()
   }
 
@@ -377,7 +367,6 @@ export default function StudentProfile() {
   const assessmentBySession = new Map(assessments.map((assessment) => [assessment.attended_session_id, assessment]))
   const linkedRecordIds = new Set(historySessions.map((session) => session.lesson_record_id))
   const lessonById = new Map(curriculumLessons.map((lesson) => [lesson.id, lesson]))
-  const outstandingFeedback = feedback.filter((f) => f.status !== 'given')
   const visits = attendanceStats.sessionsAttended
   const block = Math.max(1, Math.ceil(visits / TERM_TIME_BLOCK_SIZE))
   const visitsInBlock = visits - (block - 1) * TERM_TIME_BLOCK_SIZE
@@ -463,20 +452,6 @@ export default function StudentProfile() {
             focusTopic={progress?.focus_topic ?? null}
             plan={plan}
           />
-        </div>
-      )}
-
-      {outstandingFeedback.length > 0 && (
-        <div className="mb-5 flex flex-col gap-2">
-          {outstandingFeedback.map((f) => (
-            <div key={f.id} className="card card-accent-top p-3 flex items-center justify-between gap-3 flex-wrap" style={{ ['--accent-color' as string]: 'var(--rt-red)' }}>
-              <span className="text-sm">
-                Outstanding feedback for Lesson {f.lesson_records?.lesson_number ?? '—'}
-                {f.lesson_records?.date ? ` (${formatShortDate(f.lesson_records.date)})` : ''}
-              </span>
-              <FeedbackControl feedbackId={f.id} status={f.status} studentName={student.full_name} onChanged={() => void load()} variant="full" />
-            </div>
-          ))}
         </div>
       )}
 
@@ -630,7 +605,7 @@ export default function StudentProfile() {
           )}
 
           <h4 className="font-medium mt-5 mb-2">Recorded sessions</h4>
-          <p className="text-xs text-slate-600 mb-2">Assessment results are shown in Learning history above. Assessment and remediation sessions cannot be removed here. Removing other sessions also removes linked feedback; attendance for that date remains marked as attended.</p>
+          <p className="text-xs text-slate-600 mb-2">Assessment results are shown in Learning history above. Assessment and remediation sessions cannot be removed here. Removing other sessions does not change the attendance mark for that date.</p>
           {historySessions.length === 0 ? (
             <p className="text-sm text-slate-600">No session entries recorded yet.</p>
           ) : (
@@ -657,35 +632,6 @@ export default function StudentProfile() {
                       assessmentOrRemediation
                         ? <span className="text-xs text-slate-600">Protected record</span>
                         : <button className="text-xs text-rose-700 hover:underline" disabled={removeSessionId === session.id} onClick={() => void removeHistorySession(session)}>{removeSessionId === session.id ? 'Removing…' : 'Remove'}</button>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-
-          <h3 className="font-semibold mt-5 mb-3">Feedback sheets</h3>
-          {feedback.length === 0 ? (
-            <EmptyState title="No feedback sheets yet" hint="A feedback sheet is created automatically for every attended session." />
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {feedback.map((f) => {
-                const lessonNum = f.attended_sessions?.lessons?.lesson_number ?? f.lesson_records?.lesson_number
-                const sessionDate = f.attended_sessions?.date ?? f.lesson_records?.date
-                return (
-                  <li key={f.id} className="py-2 flex items-center justify-between gap-3 text-sm flex-wrap">
-                    <div>
-                      <span className="font-medium">{lessonNum != null ? `Lesson ${lessonNum}` : 'Lesson'}</span>
-                      {f.attended_sessions && f.attended_sessions.session_number > 1 && (
-                        <span className="text-slate-600"> · session {f.attended_sessions.session_number}</span>
-                      )}
-                      {f.attended_sessions?.outcome === 'not_finished' && <span className="badge ml-1">Not finished</span>}
-                      {sessionDate && <span className="text-slate-600 text-xs"> · {formatShortDate(sessionDate)}</span>}
-                    </div>
-                    {f.status === 'given' ? (
-                      <span className="badge">Given</span>
-                    ) : (
-                      <FeedbackControl feedbackId={f.id} status={f.status} studentName={student.full_name} onChanged={() => void load()} variant="full" />
                     )}
                   </li>
                 )
@@ -775,7 +721,7 @@ export default function StudentProfile() {
             <h3 className="font-semibold mb-1">{assessmentHistoryEdit.kind === 'convert' ? 'Convert lesson to assessment' : 'Correct assessment history'}</h3>
             <p className="text-sm text-slate-600 mb-4">
               {assessmentHistoryEdit.kind === 'convert'
-                ? 'This replaces the normal lesson record with an assessment session, preserving the date and linked feedback.'
+                ? 'This replaces the normal lesson record with an assessment session, preserving the date and the recorded session.'
                 : 'This updates the assessment and its linked session. Edits are blocked after remediation sessions or later assessments depend on this attempt.'}
             </p>
             <div className="space-y-3">
@@ -806,7 +752,7 @@ export default function StudentProfile() {
                 </div>
               </fieldset>
               {assessmentHistoryEdit.kind === 'edit' && assessmentHistoryEdit.result === 'NOT_FINISHED' && (
-                <p className="text-sm text-slate-600">The visit and feedback stay in Recorded sessions. Saving clears the assessment result and any unstarted remediation plan for this attempt.</p>
+                <p className="text-sm text-slate-600">The visit stays in Recorded sessions. Saving clears the assessment result and any unstarted remediation plan for this attempt.</p>
               )}
               {assessmentHistoryEdit.result === 'FAIL' && (
                 <fieldset className="rounded-lg border border-sky-200 bg-sky-50 p-3">
@@ -836,7 +782,7 @@ export default function StudentProfile() {
         <ModalOverlay className="flex items-center justify-center bg-black/40 p-4" onClose={() => !addSessionBusy && setAddSessionOpen(false)}>
           <div className="card p-5 max-w-lg w-full" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label="Add lesson session">
             <h3 className="font-semibold mb-1">Add lesson session</h3>
-            <p className="text-sm text-slate-600 mb-4">This records a session and feedback entry. A completed lesson can update lesson progression.</p>
+            <p className="text-sm text-slate-600 mb-4">This records a session. A completed lesson can update lesson progression.</p>
             <div className="space-y-3">
               <label className="block text-sm"><span className="block text-slate-600 mb-1">Date</span><input type="date" className="w-full p-2 border border-slate-200 rounded-lg" value={historyAdd.date} onChange={(event) => setHistoryAdd({ ...historyAdd, date: event.target.value })} disabled={addSessionBusy} /></label>
               <label className="block text-sm">

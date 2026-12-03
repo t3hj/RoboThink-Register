@@ -68,10 +68,9 @@ const GUIDES: Guide[] = [
       'Open “Today’s Register”. Use Prev / Next or the date box to move to another day.',
       'Press “Attended” when a student arrives, or “Absent” if they are not coming.',
       'For an attended student, choose Normal lesson or Project, pick the lesson actually taught, then choose Completed or Not finished and save.',
-      'Record the feedback sheet when it has been given.',
       'Before you leave, check the “recorded” count at the top reads fully complete.',
     ],
-    tip: 'Use the tick boxes and the bar at the top to mark several students at once (Mark Attended, Mark Absent, Lesson / Outcome, Not Finished, Feedback). You always get a review before anything is saved.',
+    tip: 'Use the tick boxes and the bar at the top to mark several students at once (Mark Attended, Mark Absent, Lesson / Outcome, Not Finished). You always get a review before anything is saved.',
   },
   {
     id: 'fortnightly',

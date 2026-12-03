@@ -342,23 +342,6 @@ export interface StudentRequiringAction {
   remediation_lessons_completed: number | null
 }
 
-export type FeedbackStatus = 'not_written' | 'written_not_taken' | 'given'
-
-export interface FeedbackSheet {
-  id: string
-  lesson_record_id: string | null
-  attended_session_id: string | null
-  student_id: string
-  status: FeedbackStatus
-  created_by: string | null
-  updated_by: string | null
-  created_at: string
-  updated_at: string
-  // joined
-  lesson_records?: { date: string; lesson_number: number; level_id: number; levels?: { name: string } | null } | null
-  attended_sessions?: { date: string; session_number: number; outcome: string; lessons?: { title: string; lesson_number: number } | null } | null
-}
-
 export type SessionOutcome = 'completed' | 'not_finished'
 export type LeftAsideReason =
   | 'motors_not_working'
@@ -372,11 +355,10 @@ export type LeftAsideReason =
 
 /** One row per attended occurrence — mirrors public.attended_sessions.
  *  Multiple rows can exist for the same student/lesson (a repeat, or two
- *  sessions in one day); each gets its own feedback sheet. Recording a
- *  session never advances progression on its own — only
- *  complete_current_lesson's underlying call to record_attended_session
- *  does that, and only when the actual lesson taught matches the
- *  student's current progression lesson. */
+ *  sessions in one day). Recording a session never advances progression
+ *  on its own — only complete_current_lesson's underlying call to
+ *  record_attended_session does that, and only when the actual lesson
+ *  taught matches the student's current progression lesson. */
 export interface AttendedSession {
   id: string
   student_id: string

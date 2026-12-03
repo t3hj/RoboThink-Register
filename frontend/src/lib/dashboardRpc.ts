@@ -12,7 +12,6 @@ export interface DashboardRpcPayload {
   recent_lessons: LessonRecord[]
   progress: StudentProgress[]
   needs_action: StudentRequiringAction[]
-  feedback_outstanding: number
   recent_attendance: Pick<Attendance, 'student_id' | 'date'>[]
   missing_outcomes: MissingOutcomeRow[]
 }

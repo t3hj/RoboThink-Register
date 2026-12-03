@@ -23,7 +23,6 @@ const payload: DashboardRpcPayload = {
   recent_lessons: [],
   progress: [],
   needs_action: [],
-  feedback_outstanding: 0,
   recent_attendance: [],
   missing_outcomes: [],
 }

@@ -148,7 +148,6 @@ describe('register search and filters', () => {
 const failedReads = [
   { table: 'student_schedules' },
   { table: 'remediation_plans' },
-  { table: 'feedback_sheets' },
   { table: 'attended_sessions', fields: '*, assessment_records:assessments(result)' },
 ]
 describe('register read failures', () => {

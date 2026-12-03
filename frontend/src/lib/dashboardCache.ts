@@ -12,7 +12,6 @@ export interface DashboardData {
   recentLessons: LessonRecord[]
   totals: { total: number; active: number }
   needsAction: StudentRequiringAction[]
-  feedbackOutstanding: number
   unmarked: (UnmarkedSession & { reason: string })[]
   pendingRequests: number
   needsLesson: number
