@@ -44,7 +44,6 @@ const base = {
   sessionsToday: [],
   projects: [],
   plan: null,
-  feedbackBySessionId: new Map(),
   previouslyCompleted: new Map(),
   onChanged: vi.fn(),
   creativeWeek,

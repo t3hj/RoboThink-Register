@@ -7,23 +7,19 @@ import { PageHeader, LoadingPanel, ErrorPanel, EmptyState, SubscriptionBadge } f
 import { RobotBadge } from '../components/RobotArt'
 import LessonsToday from '../components/LessonsToday'
 import { isRemediationDue } from '../lib/assessment'
-import FeedbackControl from '../components/FeedbackControl'
 import AddToRegister from '../components/AddToRegister'
 import AssessmentPanel from '../components/AssessmentPanel'
 import SessionEntryRow from '../components/SessionEntryRow'
 import BulkActionBar from '../components/BulkActionBar'
 import BulkAttendanceModal from '../components/BulkAttendanceModal'
 import BulkSessionModal from '../components/BulkSessionModal'
-import BulkFeedbackModal from '../components/BulkFeedbackModal'
 import CollapsiblePanel from '../components/CollapsiblePanel'
 import { todayISO, dayName, formatDisplayDate, addDays, formatTime12h, formatShortDate } from '../lib/dates'
 import { levelLabel } from '../lib/curriculum'
 import { loadCurriculum } from '../lib/curriculumData'
-import { findOutstandingFeedback, FEEDBACK_SHORT } from '../lib/feedback'
 import { isExpectedOnDate, slotOnDate } from '../lib/attendanceStats'
 import { closureName } from '../lib/ukHolidays'
 import { attendanceState, registerCompleteness, needsLeftAsideReminder } from '../lib/attendedSessionsUi'
-import { resolveFeedbackTarget } from '../lib/bulkActions'
 import { useCentres } from '../lib/centres'
 import { useBrand } from '../lib/brand'
 import {
@@ -39,7 +35,6 @@ import type {
   Attendance,
   AttendedSession,
   CreativeWeek,
-  FeedbackSheet,
   Lesson,
   Level,
   LessonRecord,
@@ -63,7 +58,6 @@ interface RosterEntry extends Student {
   attendance: Attendance | null
   progress: StudentProgress | null
   plan: RemediationPlan | null
-  feedback: FeedbackSheet | null
   sessionsToday: AttendedSession[]
   mostRecentSession: AttendedSession | null
   /** All attempts from the session ledger and unlinked legacy lesson records. */
@@ -96,11 +90,10 @@ export default function Register() {
   const [curriculumLoading, setCurriculumLoading] = useState(true)
   const [curriculumError, setCurriculumError] = useState<string | null>(null)
   const [showAdd, setShowAdd] = useState(false)
-  const [feedbackByStudent, setFeedbackByStudent] = useState<Map<string, FeedbackSheet[]>>(new Map())
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [bulkModal, setBulkModal] = useState<'attended' | 'absent' | 'lesson_outcome' | 'not_finished' | 'feedback' | null>(null)
+  const [bulkModal, setBulkModal] = useState<'attended' | 'absent' | 'lesson_outcome' | 'not_finished' | null>(null)
   // The Creative Week covering the selected date, if one is set up.
   // Loaded once per brand — weeks are global, not per centre or date.
   const [weeks, setWeeks] = useState<CreativeWeek[]>([])
@@ -211,7 +204,6 @@ export default function Register() {
 
       let progress: StudentProgress[] = []
       let plans: RemediationPlan[] = []
-      let feedbackSheets: FeedbackSheet[] = []
       let sessionsForDate: AttendedSession[] = []
       let recentSessions: AttendedSession[] = []
       let lessonRecords: LessonRecord[] = []
@@ -219,18 +211,13 @@ export default function Register() {
       let projects: StudentProject[] = []
 
       if (ids.length) {
-        const [progRes, planRes, feedbackRes, sessionsRes, recentRes, lessonRecordsRes, overridesRes, projectsRes] = await Promise.all([
+        const [progRes, planRes, sessionsRes, recentRes, lessonRecordsRes, overridesRes, projectsRes] = await Promise.all([
           queryInBatches(ids, (batch) => fetchAllRows(() => supabase.from('student_progress').select('*').in('student_id', batch).order('student_id'))),
           queryInBatches(ids, (batch) => fetchAllRows(() => supabase
             .from('remediation_plans')
             .select('*, assessment:assessments!remediation_plans_assessment_id_fkey(notes)')
             .in('student_id', batch)
             .in('status', ['required', 'in_progress', 'ready_for_reassessment', 'intervention_required']).order('id'))),
-          // Outstanding feedback, by student_id only — deliberately NOT
-          // filtered by date/schedule, so it follows the student to
-          // whatever session they next appear at (normal day, catch-up, or
-          // any other day).
-          queryInBatches(ids, (batch) => fetchAllRows(() => supabase.from('feedback_sheets').select('*').in('student_id', batch).neq('status', 'given').order('id'))),
           // Existing sessions for THIS date — loading/reloading the
           // register must reflect what's already saved, never create new
           // ones just by opening the page.
@@ -258,11 +245,10 @@ export default function Register() {
           queryInBatches(ids, (batch) => fetchAllRows(() => supabase.from('student_project_durations').select('*').in('student_id', batch).order('start_date', { ascending: false }).order('id'))),
         ])
         if (!isCurrent()) return
-        const rosterError = progRes.error ?? planRes.error ?? feedbackRes.error ?? sessionsRes.error ?? recentRes.error ?? lessonRecordsRes.error ?? overridesRes.error ?? projectsRes.error
+        const rosterError = progRes.error ?? planRes.error ?? sessionsRes.error ?? recentRes.error ?? lessonRecordsRes.error ?? overridesRes.error ?? projectsRes.error
         if (rosterError) throw rosterError
         progress = (progRes.data ?? []) as StudentProgress[]
         plans = (planRes.data ?? []) as RemediationPlan[]
-        feedbackSheets = (feedbackRes.data ?? []) as FeedbackSheet[]
         sessionsForDate = (sessionsRes.data ?? []) as AttendedSession[]
         recentSessions = (recentRes.data ?? []) as AttendedSession[]
         lessonRecords = (lessonRecordsRes.data ?? []) as LessonRecord[]
@@ -273,10 +259,6 @@ export default function Register() {
       const progMap = new Map(progress.map((p) => [p.student_id, p]))
       const planMap = new Map(plans.map((p) => [p.student_id, p]))
       const attMap = new Map(attendance.map((a) => [a.student_id, a]))
-      const feedbackByStudentMap = new Map<string, FeedbackSheet[]>()
-      for (const f of feedbackSheets) {
-        feedbackByStudentMap.set(f.student_id, [...(feedbackByStudentMap.get(f.student_id) ?? []), f])
-      }
       const sessionsByStudent = new Map<string, AttendedSession[]>()
       for (const s of sessionsForDate) {
         sessionsByStudent.set(s.student_id, [...(sessionsByStudent.get(s.student_id) ?? []), s].sort((a, b) => a.session_number - b.session_number))
@@ -302,7 +284,6 @@ export default function Register() {
         attendance: attMap.get(s.id) ?? null,
         progress: progMap.get(s.id) ?? null,
         plan: planMap.get(s.id) ?? null,
-        feedback: findOutstandingFeedback(feedbackByStudentMap.get(s.id) ?? []),
         sessionsToday: sessionsByStudent.get(s.id) ?? [],
         mostRecentSession: mostRecentByStudent.get(s.id) ?? null,
         lessonRecords: lessonRecordsByStudent.get(s.id) ?? [],
@@ -318,7 +299,6 @@ export default function Register() {
         return (a.preferred_time ?? '').localeCompare(b.preferred_time ?? '')
       })
       setOffWeek(offWeekEntries)
-      setFeedbackByStudent(feedbackByStudentMap)
       setLoadedScope(JSON.stringify([forDate, selectedCentreId]))
       setRoster(entries)
       setLoading(false)
@@ -425,23 +405,6 @@ export default function Register() {
       })),
     [selectedRoster, expectedLessons],
   )
-  const feedbackCandidates = useMemo(
-    () =>
-      selectedRoster.map((s) => {
-        const { targetSessionNumber, feedbackId } = resolveFeedbackTarget(s.sessionsToday, feedbackByStudent.get(s.id) ?? [])
-        return {
-          id: s.id,
-          full_name: s.full_name,
-          status: s.attendance?.status,
-          sessionCount: s.sessionsToday.length,
-          targetSessionNumber,
-          feedbackId,
-        }
-      }),
-    [selectedRoster, feedbackByStudent],
-  )
-
-  const feedbackOutstanding = useMemo(() => roster.filter((s) => s.feedback != null), [roster])
   const buildReminders = useMemo(() => roster.filter((s) => needsLeftAsideReminder(s.mostRecentSession)), [roster])
   const isHistorical = date < todayISO()
   const isFuture = date > todayISO()
@@ -565,7 +528,6 @@ export default function Register() {
           onMarkAbsent={() => setBulkModal('absent')}
           onLessonOutcome={() => setBulkModal('lesson_outcome')}
           onNotFinished={() => setBulkModal('not_finished')}
-          onFeedback={() => setBulkModal('feedback')}
         />
       )}
 
@@ -579,29 +541,6 @@ export default function Register() {
                 <strong>{s.mostRecentSession?.left_aside_identifier}</strong>
                 {' to finish the lesson'}
                 {s.mostRecentSession?.date && <span className="text-slate-600"> (left {formatShortDate(s.mostRecentSession.date)})</span>}
-              </li>
-            ))}
-          </ul>
-        </CollapsiblePanel>
-      )}
-
-      {feedbackOutstanding.length > 0 && (
-        <CollapsiblePanel title="Feedback reminders" countLabel={`${feedbackOutstanding.length} outstanding`} accent="red">
-          <ul className="flex flex-col gap-1.5">
-            {feedbackOutstanding.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-3 text-sm">
-                <span>
-                  <Link to={`/students/${s.id}`} className="font-medium hover:underline">{s.full_name}</Link>
-                  {' — '}
-                  {FEEDBACK_SHORT[s.feedback!.status]}
-                </span>
-                <FeedbackControl
-                  feedbackId={s.feedback!.id}
-                  status={s.feedback!.status}
-                  studentName={s.full_name}
-                  onChanged={handleRosterChanged}
-                  variant="full"
-                />
               </li>
             ))}
           </ul>
@@ -643,11 +582,6 @@ export default function Register() {
               <div className="card divide-y divide-slate-100">
                 {entries.map((s, index) => {
                   const avatarTint = AVATAR_TINTS[index % AVATAR_TINTS.length]
-                  const sessionFeedbackMap = new Map(
-                    (feedbackByStudent.get(s.id) ?? [])
-                      .filter((f) => f.attended_session_id)
-                      .map((f) => [f.attended_session_id as string, f]),
-                  )
                   const expected = expectedLessons.get(s.id)
                   return (
                     <div key={s.id} className={visibleIds.has(s.id) ? "row-hover p-3 sm:p-4 flex flex-col gap-3" : "hidden"}>
@@ -697,7 +631,6 @@ export default function Register() {
                         sessionsToday={s.sessionsToday}
                         projects={s.projects}
                         plan={s.plan}
-                        feedbackBySessionId={sessionFeedbackMap}
                         expectedLesson={expected}
                         previouslyCompleted={previouslyCompletedByStudent.get(s.id) ?? new Map()}
                         creativeWeek={activeWeek}
@@ -760,18 +693,6 @@ export default function Register() {
           date={date}
           levels={levels}
           lessons={lessons}
-          onDone={() => {
-            setBulkModal(null)
-            setSelected(new Set())
-            handleRosterChanged()
-          }}
-          onClose={() => setBulkModal(null)}
-        />
-      )}
-
-      {bulkModal === 'feedback' && (
-        <BulkFeedbackModal
-          candidates={feedbackCandidates}
           onDone={() => {
             setBulkModal(null)
             setSelected(new Set())

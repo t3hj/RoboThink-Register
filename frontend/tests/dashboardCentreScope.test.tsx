@@ -93,7 +93,6 @@ beforeEach(() => {
     student_progress: students.map((s) => ({ student_id: s.id, current_lesson_number: 1 })),
     lesson_records: students.map((s) => ({ id: `lesson-${s.id}`, student_id: s.id, status: 'completed', lesson_number: 1, date: '2026-10-29', levels: { name: 'JT1' } })),
     students_requiring_assessment_action: students.map((s) => ({ student_id: s.id, full_name: s.full_name, action: 'Review' })),
-    feedback_sheets: [...students.map((s) => ({ id: `feedback-${s.id}`, student_id: s.id, status: 'not_written' })), { id: 'extra-b', student_id: 'b', status: 'not_written' }],
     student_requests: [...students.map((s) => ({ id: `request-${s.id}`, centre_id: s.centre_id, brand: s.brand, status: 'pending' })), { id: 'extra-b', centre_id: 'b', brand: 'robothink', status: 'pending' }],
   }
 })
@@ -107,7 +106,6 @@ describe('dashboard working-centre scope', () => {
   it('scopes students, counts, history and follow-ups to the selected centre', async () => {
     await mount()
     expect(statistic('Expected today')).toBe(1)
-    expect(statistic('Feedback outstanding')).toBe(1)
     expect(JSON.stringify(renderer.toJSON())).not.toContain('Student B')
     expect(JSON.stringify(renderer.toJSON())).not.toContain('Student C')
     expect(backend.calls.find((call) => call.table === 'students')!.filters).toContainEqual({ method: 'eq', column: 'centre_id', value: 'a' })
@@ -120,7 +118,6 @@ describe('dashboard working-centre scope', () => {
     await mount()
     backend.centreId = 'b'
     await act(async () => renderer.update(page()))
-    expect(statistic('Feedback outstanding')).toBe(2)
     expect(statistic('Absent')).toBe(1)
     expect(JSON.stringify(renderer.toJSON())).not.toContain('Student A')
     expect(requestNotice()).toBe('2 student requests')
@@ -129,7 +126,6 @@ describe('dashboard working-centre scope', () => {
     backend.centreId = null; backend.isAllCentres = true
     await mount()
     expect(statistic('Expected today')).toBe(2)
-    expect(statistic('Feedback outstanding')).toBe(3)
     expect(JSON.stringify(renderer.toJSON())).not.toContain('Student C')
     expect(JSON.stringify(renderer.toJSON())).toContain('All centres')
     expect(requestNotice()).toBe('3 student requests')
@@ -139,7 +135,6 @@ describe('dashboard working-centre scope', () => {
     backend.centreId = 'c'; backend.brand = 'creative_iq'
     await act(async () => renderer.update(page()))
     expect(statistic('Expected today')).toBe(1)
-    expect(statistic('Feedback outstanding')).toBe(1)
     expect(JSON.stringify(renderer.toJSON())).toContain('Student C')
     expect(JSON.stringify(renderer.toJSON())).not.toContain('Student A')
   })
@@ -160,7 +155,6 @@ describe('dashboard working-centre scope', () => {
     backend.centreId = 'empty'
     await mount()
     expect(statistic('Expected today')).toBe(0)
-    expect(statistic('Feedback outstanding')).toBe(0)
     // creative_weeks is the one allowed global read (see above).
     expect(backend.calls.every((call) => ['students', 'student_requests', 'creative_weeks'].includes(call.table))).toBe(true)
   })
@@ -178,9 +172,7 @@ describe('dashboard working-centre scope', () => {
     await mount()
     backend.centreId = 'b'
     await act(async () => renderer.update(page()))
-    expect(statistic('Feedback outstanding')).toBe(2)
     await act(async () => resolve({ data: backend.tables.students, error: null }))
-    expect(statistic('Feedback outstanding')).toBe(2)
     expect(JSON.stringify(renderer.toJSON())).not.toContain('Student A')
   })
   it('shows a retryable error rather than treating a failed request count as zero', async () => {
@@ -338,7 +330,6 @@ it('uses the dashboard RPC when it exists and skips the batched reads', async ()
     recent_lessons: backend.tables.lesson_records.filter((row) => row.student_id === 'a'),
     progress: backend.tables.student_progress.filter((row) => row.student_id === 'a'),
     needs_action: backend.tables.students_requiring_assessment_action.filter((row) => row.student_id === 'a'),
-    feedback_outstanding: 1,
     recent_attendance: [],
     missing_outcomes: [{ student_id: 'a', centre_id: 'a', date: '2026-07-30' }],
   }
@@ -351,7 +342,6 @@ it('uses the dashboard RPC when it exists and skips the batched reads', async ()
   // No batched table reads: only the global Creative Week read.
   expect(backend.calls.every((call) => call.table === 'creative_weeks')).toBe(true)
   expect(statistic('Expected today')).toBe(1)
-  expect(statistic('Feedback outstanding')).toBe(1)
   expect(requestNotice()).toBe('1 student request')
   expect(JSON.stringify(renderer.toJSON())).not.toContain('Student B')
   expect(registerLink('2026-07-30')).toHaveLength(1)

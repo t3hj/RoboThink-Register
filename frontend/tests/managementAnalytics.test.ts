@@ -37,7 +37,6 @@ const base = (extra: Partial<ManagementData> = {}): ManagementData => ({
   students: [student()],
   attendance: [],
   sessions: [],
-  feedback: [],
   followups: [],
   ...extra,
 })

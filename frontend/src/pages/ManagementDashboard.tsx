@@ -26,7 +26,7 @@ import {
   studentRetentionCohorts,
   weeklyAttendancePoints,
 } from '../components/AnalyticsCharts'
-import type { Attendance, AttendedSession, FeedbackSheet, Student, StudentProgress, TermTimeFollowup } from '../types'
+import type { Attendance, AttendedSession, Student, StudentProgress, TermTimeFollowup } from '../types'
 
 type Tab = 'attended' | 'missed' | 'catchups' | 'unmarked'
 const TABS: { id: Tab; label: string }[] = [
@@ -101,13 +101,12 @@ export default function ManagementDashboard() {
       const ids = students.map((student) => student.id)
       // Keep every page and batch the ID filters so a large centre does not
       // silently lose history or exceed URL limits. Empty centres issue no reads.
-      // Only the columns managementAnalytics and the follow-up/feedback panels
+      // Only the columns managementAnalytics and the follow-up panels
       // read — the four tables stay full-history, the payload gets smaller.
       const READ_COLUMNS: Record<string, string> = {
         attendance: 'id,student_id,date,status,session_type,catch_up,time_in,time_out',
         attended_sessions: 'id,student_id,date,session_number,outcome,actual_lesson_id,project_id,remediation_title',
         term_time_followups: 'id,student_id,session_block,status,next_follow_up_date,notes',
-        feedback_sheets: 'id,student_id,status,created_at',
         student_progress: 'student_id,current_kind',
       }
       // student_progress is a view with no id column — order its reads by
@@ -127,15 +126,14 @@ export default function ManagementDashboard() {
         }
         return result
       }
-      const [attendance, sessions, followups, feedback, progress] = await Promise.all([
+      const [attendance, sessions, followups, progress] = await Promise.all([
         readRows<Attendance>('attendance'),
         readRows<AttendedSession>('attended_sessions'),
         readRows<TermTimeFollowup>('term_time_followups'),
-        readRows<FeedbackSheet>('feedback_sheets'),
         readRows<StudentProgress>('student_progress'),
       ])
       if (!isCurrent()) return
-      setData({ students, attendance, sessions, followups, feedback, progress })
+      setData({ students, attendance, sessions, followups, progress })
       setLoadedScope(requestedScope)
     } catch (failure) {
       if (!isCurrent()) return
@@ -362,9 +360,6 @@ export default function ManagementDashboard() {
                   value={stats.overdue.length}
                   tone={stats.overdue.length ? 'bad' : undefined}
                 />
-              </a>
-              <a href="#feedback-outstanding">
-                <StatCard label="Feedback outstanding" value={stats.feedbackOutstanding.length} />
               </a>
             </div>
           </section>
@@ -620,27 +615,6 @@ export default function ManagementDashboard() {
                 </ul>
               ) : (
                 <p className="text-sm text-slate-600">No attendance concerns flagged.</p>
-              )}
-            </section>
-            <section id="feedback-outstanding" className="card p-4 scroll-mt-4">
-              <h2 className="font-semibold mb-3">Outstanding feedback</h2>
-              {stats.feedbackOutstanding.length ? (
-                <ul className="divide-y divide-slate-100">
-                  {stats.feedbackOutstanding.map((feedback) => (
-                    <li key={feedback.id} className="py-2 text-sm">
-                      <Link to={`/students/${feedback.student_id}`} className="font-medium hover:underline">
-                        {studentById.get(feedback.student_id)?.full_name}
-                      </Link>
-                      <span className="text-slate-600">
-                        {' '}
-                        · {feedback.status === 'not_written' ? 'Not written' : 'Written, not given'} · waiting since{' '}
-                        {formatShortDate(feedback.created_at.slice(0, 10))}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-slate-600">All feedback has been given.</p>
               )}
             </section>
             {stats.legacyFollowups.length > 0 && (

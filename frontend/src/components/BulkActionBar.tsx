@@ -6,7 +6,6 @@ interface Props {
   onMarkAbsent: () => void
   onLessonOutcome: () => void
   onNotFinished: () => void
-  onFeedback: () => void
 }
 
 /** Compact, touch-friendly selection bar — appears once at least one
@@ -21,7 +20,6 @@ export default function BulkActionBar({
   onMarkAbsent,
   onLessonOutcome,
   onNotFinished,
-  onFeedback,
 }: Props) {
   return (
     <div className="relative z-10 card p-3 mb-4 border-[color:var(--rt-blue)] flex flex-col gap-2" role="region" aria-label="Bulk actions">
@@ -37,7 +35,6 @@ export default function BulkActionBar({
         <button className="btn-ghost text-sm" onClick={onMarkAbsent}>Mark Absent</button>
         <button className="btn-ghost text-sm" onClick={onLessonOutcome}>Lesson / Outcome</button>
         <button className="btn-ghost text-sm" onClick={onNotFinished}>Not Finished</button>
-        <button className="btn-ghost text-sm" onClick={onFeedback}>Feedback</button>
       </div>
     </div>
   )

@@ -3,7 +3,6 @@ import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../lib/auth'
 import { useToast } from './Toast'
 import { BusyButton } from './ui'
-import FeedbackControl from './FeedbackControl'
 import { friendlyMessage } from '../lib/errors'
 import { levelLabel } from '../lib/curriculum'
 import { sessionRecommendedLesson } from '../lib/expectedLesson'
@@ -18,7 +17,7 @@ import {
   validateLeftAside,
   type RegisterAttendanceState,
 } from '../lib/attendedSessionsUi'
-import type { AssessmentResult, Attendance, AttendedSession, CreativeWeek, FeedbackSheet, Lesson, Level, LeftAsideReason, RemediationPath, RemediationPlan, SessionOutcome, Student, StudentProject } from '../types'
+import type { AssessmentResult, Attendance, AttendedSession, CreativeWeek, Lesson, Level, LeftAsideReason, RemediationPath, RemediationPlan, SessionOutcome, Student, StudentProject } from '../types'
 
 interface Props {
   student: Student
@@ -30,7 +29,6 @@ interface Props {
   sessionsToday: AttendedSession[]
   projects: StudentProject[]
   plan: RemediationPlan | null
-  feedbackBySessionId: Map<string, FeedbackSheet>
   /** The Creative Week covering this date, if one is set up. Null on a
    *  normal week — or when the brand is Creative IQ, which has no
    *  Creative Week. */
@@ -82,7 +80,6 @@ export default function SessionEntryRow({
   sessionsToday,
   projects,
   plan,
-  feedbackBySessionId,
   expectedLesson,
   previouslyCompleted,
   creativeWeek,
@@ -479,7 +476,6 @@ export default function SessionEntryRow({
         <ul className="flex flex-col gap-2">
           {sessionsToday.map((s) => {
             const lesson = s.actual_lesson_id ? lessonById.get(s.actual_lesson_id) : undefined
-            const fb = feedbackBySessionId.get(s.id)
             return (
               <li key={s.id} className="bg-slate-50 rounded-lg p-2.5 text-sm">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -517,11 +513,6 @@ export default function SessionEntryRow({
                     </button>
                   ))}
                 </div>
-                {fb && (
-                  <div className="mt-1.5">
-                    <FeedbackControl feedbackId={fb.id} status={fb.status} studentName={student.full_name} onChanged={onChanged} variant="full" />
-                  </div>
-                )}
               </li>
             )
           })}

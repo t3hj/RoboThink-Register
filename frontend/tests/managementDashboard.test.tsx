@@ -148,7 +148,6 @@ beforeEach(() => {
       })),
     ],
     attended_sessions: [],
-    feedback_sheets: [],
     term_time_followups: [],
   }
 })

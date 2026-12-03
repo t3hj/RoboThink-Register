@@ -17,7 +17,6 @@ const payload: DashboardData = {
   recentLessons: [],
   totals: { total: 0, active: 0 },
   needsAction: [],
-  feedbackOutstanding: 0,
   unmarked: [],
   pendingRequests: 0,
   needsLesson: 0,

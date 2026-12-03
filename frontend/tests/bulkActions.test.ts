@@ -3,9 +3,7 @@ import {
   eligibleForMarkAttended,
   eligibleForMarkAbsent,
   eligibleForSession,
-  eligibleForFeedback,
   mostCommonLessonId,
-  resolveFeedbackTarget,
   summarizeBulkResults,
   type BulkCandidate,
 } from '../src/lib/bulkActions'
@@ -56,15 +54,6 @@ describe('eligibleForSession — bulk Lesson/Outcome and bulk Not Finished share
   })
 })
 
-describe('eligibleForFeedback — bulk feedback', () => {
-  it('only students with an existing session for the date are eligible', () => {
-    const candidates = [candidate({ id: 'a', sessionCount: 1 }), candidate({ id: 'b', sessionCount: 0 }), candidate({ id: 'c', sessionCount: 2 })]
-    const { eligible, skipped } = eligibleForFeedback(candidates)
-    expect(eligible.map((c) => c.id)).toEqual(['a', 'c'])
-    expect(skipped.map((s) => s.candidate.id)).toEqual(['b'])
-  })
-})
-
 describe('mostCommonLessonId — bulk "Recommended" lesson', () => {
   it('picks the most frequent current lesson among selected students', () => {
     expect(mostCommonLessonId(['l5', 'l5', 'l6'])).toBe('l5')
@@ -74,41 +63,6 @@ describe('mostCommonLessonId — bulk "Recommended" lesson', () => {
   })
   it('returns null when nobody has a current lesson', () => {
     expect(mostCommonLessonId([null, null])).toBeNull()
-  })
-})
-
-describe('resolveFeedbackTarget — feedback must hit only the correct session', () => {
-  it('targets the single session when there is only one', () => {
-    const result = resolveFeedbackTarget(
-      [{ id: 'sess-1', session_number: 1 }],
-      [{ id: 'fb-1', attended_session_id: 'sess-1' }],
-    )
-    expect(result).toEqual({ targetSessionNumber: 1, feedbackId: 'fb-1' })
-  })
-
-  it('with Session 1 and Session 2 on the same date, targets Session 2 (the most recent) and its own feedback only', () => {
-    const sessions = [
-      { id: 'sess-1', session_number: 1 },
-      { id: 'sess-2', session_number: 2 },
-    ]
-    const feedback = [
-      { id: 'fb-1', attended_session_id: 'sess-1' },
-      { id: 'fb-2', attended_session_id: 'sess-2' },
-    ]
-    const result = resolveFeedbackTarget(sessions, feedback)
-    expect(result.targetSessionNumber).toBe(2)
-    expect(result.feedbackId).toBe('fb-2')
-    // Session 1's feedback must never be the one selected.
-    expect(result.feedbackId).not.toBe('fb-1')
-  })
-
-  it('returns nulls when the student has no session that date', () => {
-    expect(resolveFeedbackTarget([], [])).toEqual({ targetSessionNumber: null, feedbackId: null })
-  })
-
-  it('handles a session that has no matching feedback row yet (defensive edge case)', () => {
-    const result = resolveFeedbackTarget([{ id: 'sess-1', session_number: 1 }], [])
-    expect(result).toEqual({ targetSessionNumber: 1, feedbackId: null })
   })
 })
 

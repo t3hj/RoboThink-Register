@@ -37,7 +37,6 @@ interface RawDashboardLoad {
   lessons: LessonRecord[]
   progress: StudentProgress[]
   needsAction: StudentRequiringAction[]
-  feedbackOutstanding: number
   recentAttendance: Pick<Attendance, 'student_id' | 'date'>[]
   sessionsToday: DashboardData['sessionsToday']
   missingOutcomes: MissingOutcomeRow[]
@@ -74,7 +73,6 @@ function assembleDashboardData(
     recentLessons,
     totals: { total: raw.students.length, active: raw.students.filter((s) => s.active).length },
     needsAction: raw.needsAction,
-    feedbackOutstanding: raw.feedbackOutstanding,
     pendingRequests: raw.pendingRequests,
     needsLesson: raw.students.filter((s) => s.active && !s.current_lesson_id).length,
     missingOutcomesFullHistory: raw.missingOutcomesFullHistory,
@@ -193,7 +191,6 @@ export default function Dashboard() {
           lessons: rpc.payload.recent_lessons,
           progress: rpc.payload.progress,
           needsAction: rpc.payload.needs_action,
-          feedbackOutstanding: rpc.payload.feedback_outstanding,
           recentAttendance: rpc.payload.recent_attendance,
           sessionsToday: rpc.payload.sessions_today,
           missingOutcomes: rpc.payload.missing_outcomes,
@@ -226,12 +223,11 @@ export default function Dashboard() {
         return selectedCentreId ? query.eq('centre_id', selectedCentreId) : query
       }
       // Never fall back to an unfiltered query for an empty centre.
-      const [attendanceRes, lessonsRes, progressRes, actionRes, feedbackRes, recentAttRes, sessionsRes, missingRes] = ids.length ? await Promise.all([
+      const [attendanceRes, lessonsRes, progressRes, actionRes, recentAttRes, sessionsRes, missingRes] = ids.length ? await Promise.all([
         queryInBatches(ids, attendanceFor),
         queryInBatches(ids, (batch) => supabase.from('lesson_records').select('*, profiles(name), levels(name)').in('student_id', batch).eq('status', 'completed').order('created_at', { ascending: false }).limit(8)),
         queryInBatches(ids, (batch) => supabase.from('student_progress').select('*').in('student_id', batch)),
         queryInBatches(ids, (batch) => supabase.from('students_requiring_assessment_action').select('*').in('student_id', batch)),
-        queryInBatches(ids, (batch) => supabase.from('feedback_sheets').select('id', { count: 'exact', head: true }).in('student_id', batch).neq('status', 'given')),
         queryInBatches(ids, (batch) => supabase.from('attendance').select('student_id,date').in('student_id', batch).gte('date', lookbackStart).lte('date', yesterday)),
         queryInBatches(ids, sessionsFor),
         // The missing-outcome list used to need two history scans (every
@@ -259,9 +255,9 @@ export default function Dashboard() {
           if (fallbackError) throw fallbackError
           return { data: computeMissingOutcomes(presentRes.data ?? [], outcomesRes.data ?? []), error: null, fullHistory: false }
         })(),
-      ]) : [empty, empty, empty, empty, empty, empty, empty, { data: [], error: null, fullHistory: false }]
+      ]) : [empty, empty, empty, empty, empty, empty, { data: [], error: null, fullHistory: false }]
       if (!isCurrent()) return null
-      const queryError = attendanceRes.error ?? lessonsRes.error ?? progressRes.error ?? actionRes.error ?? feedbackRes.error ?? recentAttRes.error ?? sessionsRes.error
+      const queryError = attendanceRes.error ?? lessonsRes.error ?? progressRes.error ?? actionRes.error ?? recentAttRes.error ?? sessionsRes.error
       if (queryError) throw queryError
       return assembleDashboardData({
         students,
@@ -270,7 +266,6 @@ export default function Dashboard() {
         lessons: (lessonsRes.data ?? []) as LessonRecord[],
         progress: (progressRes.data ?? []) as StudentProgress[],
         needsAction: (actionRes.data ?? []) as StudentRequiringAction[],
-        feedbackOutstanding: feedbackRes.count ?? 0,
         recentAttendance: (recentAttRes.data ?? []) as Pick<Attendance, 'student_id' | 'date'>[],
         sessionsToday: (sessionsRes.data ?? []) as DashboardData['sessionsToday'],
         missingOutcomes: missingRes.data ?? [],
@@ -378,7 +373,6 @@ export default function Dashboard() {
         <StatCard value={data.expected.length} label="Expected today" />
         <StatCard value={attended} label="Attended today" tone="good" />
         <StatCard value={absent} label="Absent" tone={absent > 0 ? 'bad' : undefined} />
-        <StatCard value={data.feedbackOutstanding} label="Feedback outstanding" tone={data.feedbackOutstanding > 0 ? 'warn' : undefined} />
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">

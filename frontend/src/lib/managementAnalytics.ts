@@ -1,4 +1,4 @@
-import type { Attendance, AttendedSession, FeedbackSheet, ProgressKind, Student, StudentProgress, TermTimeFollowup } from '../types'
+import type { Attendance, AttendedSession, ProgressKind, Student, StudentProgress, TermTimeFollowup } from '../types'
 import { addDays, parseISODate } from './dates'
 import { attendanceFlag, findUnmarkedSessions, isExpectedOnDate, weeklySlots } from './attendanceStats'
 import { studentAttendance } from './studentAttendance'
@@ -29,7 +29,6 @@ export interface ManagementData {
   attendance: Attendance[]
   sessions: Session[]
   followups: TermTimeFollowup[]
-  feedback: FeedbackSheet[]
   /** Progression rows for the scoped students. Optional so callers that
    *  do not load progression yet still get attendance analytics. */
   progress?: StudentProgress[]
@@ -40,7 +39,7 @@ export function mondayOf(date: string): string {
 }
 
 export function managementAnalytics(data: ManagementData, from: string, to: string, today: string) {
-  const { students, attendance, sessions, followups, feedback } = data
+  const { students, attendance, sessions, followups } = data
   const attendanceByStudent = new Map<string, Attendance[]>()
   const sessionsByStudent = new Map<string, Session[]>()
   for (const row of attendance)
@@ -157,9 +156,6 @@ export function managementAnalytics(data: ManagementData, from: string, to: stri
       entry.record.next_follow_up_date < today &&
       !['extended', 'not_continuing'].includes(entry.record.status),
   )
-  const feedbackOutstanding = feedback
-    .filter((row) => row.status !== 'given' && studentById.has(row.student_id))
-    .sort((a, b) => a.created_at.localeCompare(b.created_at))
   // Lesson progression: completed lessons per week over the last 12 weeks,
   // and active students by progression stage. A lesson counts once per
   // student, on its earliest recorded finish, so a lesson recorded twice
@@ -219,7 +215,6 @@ export function managementAnalytics(data: ManagementData, from: string, to: stri
     due,
     awaitingReply,
     overdue,
-    feedbackOutstanding,
     progression,
     legacyFollowups: followups.filter((row) => !row.session_block && studentById.has(row.student_id)),
   }

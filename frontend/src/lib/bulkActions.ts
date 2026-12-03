@@ -6,10 +6,6 @@ export interface BulkCandidate {
   full_name: string
   status: AttendanceStatus | null | undefined
   sessionCount: number
-  /** The session that a session-scoped bulk action (feedback) would
-   *  target for this student — their most recent session on the selected
-   *  date, if any. */
-  targetSessionNumber?: number | null
 }
 
 export interface BulkEligibility<T extends BulkCandidate> {
@@ -54,18 +50,6 @@ export function eligibleForSession<T extends BulkCandidate>(candidates: T[]): Bu
   return { eligible, skipped }
 }
 
-/** Feedback can only be bulk-updated for students who already have a
- *  session recorded on the selected date. */
-export function eligibleForFeedback<T extends BulkCandidate>(candidates: T[]): BulkEligibility<T> {
-  const eligible: T[] = []
-  const skipped: { candidate: T; reason: string }[] = []
-  for (const c of candidates) {
-    if (c.sessionCount === 0) skipped.push({ candidate: c, reason: 'No session recorded for this date' })
-    else eligible.push(c)
-  }
-  return { eligible, skipped }
-}
-
 /** The most common current-lesson among a group — used as the bulk
  *  "Recommended" pick, since a group bulk action has no single student's
  *  current lesson to default to. Ties break toward the lowest lesson
@@ -91,21 +75,6 @@ export function mostCommonLessonId(lessonIds: (string | null)[]): string | null 
 export interface BulkResult {
   succeeded: string[]
   failed: { id: string; name: string; message: string }[]
-}
-
-/** Resolves which specific session (and therefore which specific
- *  feedback_sheets row) a session-scoped bulk action should target for a
- *  student on the selected date: their most recent session that date
- *  (highest session_number). Never touches any other session's feedback,
- *  even if the student has several for that date. */
-export function resolveFeedbackTarget(
-  sessionsToday: { id: string; session_number: number }[],
-  feedbackForStudent: { id: string; attended_session_id: string | null }[],
-): { targetSessionNumber: number | null; feedbackId: string | null } {
-  if (sessionsToday.length === 0) return { targetSessionNumber: null, feedbackId: null }
-  const target = sessionsToday.reduce((a, b) => (b.session_number > a.session_number ? b : a))
-  const feedback = feedbackForStudent.find((f) => f.attended_session_id === target.id) ?? null
-  return { targetSessionNumber: target.session_number, feedbackId: feedback?.id ?? null }
 }
 
 /** Turns a batch of settled promises into an honest, reportable summary —

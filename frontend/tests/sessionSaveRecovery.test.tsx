@@ -12,7 +12,7 @@ it('retains the selected lesson after a failed save and shows the failure beside
   backend.rpc.mockResolvedValue({ data: null, error: { message: 'Failed to fetch' } })
   const lesson = { id: 'lesson-a', level_id: 1, lesson_number: 2, title: 'Sensor build', lesson_kind: 'normal' } as Lesson
   const changed = vi.fn()
-  await act(async () => { renderer = create(<SessionEntryRow student={{ id: 'student-a', full_name: 'Test Student', current_lesson_id: lesson.id, current_level_id: 1 } as Student} date="2026-10-29" dayLabel="Thursday" levels={[]} lessons={[lesson]} attendance={{ status: 'Arrived' } as Attendance} sessionsToday={[]} projects={[]} plan={null} feedbackBySessionId={new Map()} previouslyCompleted={new Map()} onChanged={changed} />) })
+  await act(async () => { renderer = create(<SessionEntryRow student={{ id: 'student-a', full_name: 'Test Student', current_lesson_id: lesson.id, current_level_id: 1 } as Student} date="2026-10-29" dayLabel="Thursday" levels={[]} lessons={[lesson]} attendance={{ status: 'Arrived' } as Attendance} sessionsToday={[]} projects={[]} plan={null} previouslyCompleted={new Map()} onChanged={changed} />) })
   await act(async () => { renderer.root.findAllByType('button').find((button) => button.children.includes('Save'))!.props.onClick() })
   const alert = renderer.root.findByProps({ role: 'alert' })
   expect(JSON.stringify(alert.children.map((child) => typeof child === 'string' ? child : child.children))).toContain('Test Student')

@@ -41,7 +41,7 @@ export default function RemoveUnlinkedLesson({ recordId, lessonNumber, linked, o
       Remove history entry
     </button>
     <ConfirmDialog open={open} title={`Remove Lesson ${lessonNumber} from history ?`}
-      message="This removes the unlinked lesson entry and any standalone feedback for it. Feedback attached to a recorded session is kept. Attendance and recorded sessions are kept."
+      message="This removes the unlinked lesson entry. Attendance and recorded sessions are kept."
       confirmLabel="Remove history entry" busy={busy} onConfirm={() => void remove()} onCancel={() => !busy && setOpen(false)} />
   </>
 }

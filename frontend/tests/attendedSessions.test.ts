@@ -12,8 +12,6 @@ import { describe, it, expect } from 'vitest'
  *     — the progression/history ledger.
  *   - attended_sessions: NEW, one row per attended occurrence, unlimited
  *     per lesson, unique on (student_id, date, session_number).
- *   - feedback_sheets: now keyed to attended_session_id, one per session
- *     (not one per completed lesson).
  */
 
 type Outcome = 'completed' | 'not_finished'
@@ -32,10 +30,6 @@ interface LessonRecordRow {
   lessonNumber: number
   status: 'completed' | 'not_completed'
 }
-interface FeedbackRow {
-  sessionId: string
-  status: 'not_written' | 'written_not_taken' | 'given'
-}
 interface StudentState {
   currentLevelId: number
   currentLessonNumber: number
@@ -50,7 +44,6 @@ interface Lesson {
 interface World {
   sessions: Session[]
   lessonRecords: LessonRecordRow[]
-  feedback: FeedbackRow[]
   student: StudentState
 }
 
@@ -84,7 +77,6 @@ function recordAttendedSession(world: World, studentId: string, lesson: Lesson, 
   }
   world.sessions.push(session)
   upsertLessonRecord(world, studentId, lesson, outcome === 'completed' ? 'completed' : 'not_completed')
-  world.feedback.push({ sessionId: session.id, status: 'not_written' })
   if (isProgressing) {
     world.student.currentLessonNumber += 1 // simplified stand-in for next_curriculum_lesson()
   }
@@ -92,44 +84,40 @@ function recordAttendedSession(world: World, studentId: string, lesson: Lesson, 
 }
 
 function freshWorld(): World {
-  return { sessions: [], lessonRecords: [], feedback: [], student: { currentLevelId: 1, currentLessonNumber: 5, remediationPending: false } }
+  return { sessions: [], lessonRecords: [], student: { currentLevelId: 1, currentLessonNumber: 5, remediationPending: false } }
 }
 
 const lesson5: Lesson = { id: 'l5', levelId: 1, lessonNumber: 5 }
 const lesson6: Lesson = { id: 'l6', levelId: 1, lessonNumber: 6 }
 
 describe('attended + completed session', () => {
-  it('creates a session, upserts lesson_records completed, creates feedback, and advances progression', () => {
+  it('creates a session, upserts lesson_records completed, and advances progression', () => {
     const world = freshWorld()
     recordAttendedSession(world, 's1', lesson5, 'completed', '2026-09-01')
     expect(world.sessions).toHaveLength(1)
     expect(world.lessonRecords).toEqual([{ studentId: 's1', levelId: 1, lessonNumber: 5, status: 'completed' }])
-    expect(world.feedback).toHaveLength(1)
-    expect(world.feedback[0].status).toBe('not_written')
     expect(world.student.currentLessonNumber).toBe(6)
   })
 })
 
 describe('attended + not_finished session', () => {
-  it('creates a session and feedback, marks lesson_records not_completed, does NOT advance progression', () => {
+  it('creates a session, marks lesson_records not_completed, does NOT advance progression', () => {
     const world = freshWorld()
     recordAttendedSession(world, 's1', lesson5, 'not_finished', '2026-09-01')
     expect(world.sessions).toHaveLength(1)
     expect(world.lessonRecords[0].status).toBe('not_completed')
-    expect(world.feedback).toHaveLength(1)
     expect(world.student.currentLessonNumber).toBe(5) // unchanged
   })
 })
 
 describe('absent student', () => {
-  it('never calls recordAttendedSession at all, so no session/lesson_record/feedback is created', () => {
+  it('never calls recordAttendedSession at all, so no session or lesson_record is created', () => {
     const world = freshWorld()
     // Marking absent is purely an `attendance` table write in the real
     // app — it never touches this function. Nothing to assert beyond: no
     // session-related state changes when the function is never invoked.
     expect(world.sessions).toHaveLength(0)
     expect(world.lessonRecords).toHaveLength(0)
-    expect(world.feedback).toHaveLength(0)
   })
 })
 
@@ -154,29 +142,6 @@ describe('double session, same date', () => {
     // history stays a ledger, not a log.
     expect(world.lessonRecords).toHaveLength(1)
     expect(world.lessonRecords[0].status).toBe('completed')
-  })
-})
-
-describe('feedback per session', () => {
-  it('each attended session gets exactly one feedback record', () => {
-    const world = freshWorld()
-    const s1 = recordAttendedSession(world, 's1', lesson5, 'completed', '2026-09-01')
-    const s2 = recordAttendedSession(world, 's1', lesson6, 'not_finished', '2026-09-01')
-    const feedbackFor = (sessionId: string) => world.feedback.filter((f) => f.sessionId === sessionId)
-    expect(feedbackFor(s1.id)).toHaveLength(1)
-    expect(feedbackFor(s2.id)).toHaveLength(1)
-    expect(world.feedback).toHaveLength(2)
-  })
-
-  it('completing an already-recorded session does not duplicate feedback (ON CONFLICT DO NOTHING keyed to the session)', () => {
-    const world = freshWorld()
-    const session = recordAttendedSession(world, 's1', lesson5, 'completed', '2026-09-01')
-    // Simulates the ON CONFLICT (attended_session_id) DO NOTHING guard —
-    // re-inserting feedback for a session id that already has one is a
-    // no-op, mirrored here as: only push if none exists yet.
-    const alreadyHasFeedback = world.feedback.some((f) => f.sessionId === session.id)
-    if (!alreadyHasFeedback) world.feedback.push({ sessionId: session.id, status: 'not_written' })
-    expect(world.feedback.filter((f) => f.sessionId === session.id)).toHaveLength(1)
   })
 })
 

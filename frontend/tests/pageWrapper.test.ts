@@ -19,7 +19,7 @@ describe('page wrapper animation', () => {
   it('modals render through the body-level overlay', () => {
     const ui = readFileSync(new URL('../src/components/ui.tsx', import.meta.url), 'utf8')
     expect(ui).toContain('createPortal')
-    for (const file of ['StudentForm', 'AddToRegister', 'BulkAttendanceModal', 'BulkFeedbackModal', 'BulkSessionModal']) {
+    for (const file of ['StudentForm', 'AddToRegister', 'BulkAttendanceModal', 'BulkSessionModal']) {
       const source = readFileSync(new URL(`../src/components/${file}.tsx`, import.meta.url), 'utf8')
       expect(source, file).not.toContain('fixed inset-0')
     }

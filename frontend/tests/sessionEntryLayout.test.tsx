@@ -7,7 +7,7 @@ vi.mock('../src/lib/supabaseClient', () => ({ supabase: { rpc: backend.rpc, from
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ profile: { id: 'staff' } }) }))
 vi.mock('../src/components/Toast', () => ({ useToast: () => ({ notify: vi.fn() }) }))
 const lesson = { id: 'lesson-1', level_id: 1, lesson_number: 1, title: 'Sensor build', lesson_kind: 'normal' } as Lesson
-const base = { student: { id: 'student', full_name: 'Test Student', current_lesson_id: 'lesson-1', current_level_id: 1 } as Student, date: '2026-10-29', dayLabel: 'Thursday', levels: [], lessons: [lesson], sessionsToday: [], projects: [], plan: null, feedbackBySessionId: new Map(), previouslyCompleted: new Map(), onChanged: vi.fn() }
+const base = { student: { id: 'student', full_name: 'Test Student', current_lesson_id: 'lesson-1', current_level_id: 1 } as Student, date: '2026-10-29', dayLabel: 'Thursday', levels: [], lessons: [lesson], sessionsToday: [], projects: [], plan: null, previouslyCompleted: new Map(), onChanged: vi.fn() }
 let renderer: ReactTestRenderer
 beforeEach(() => { backend.upsert.mockResolvedValue({ error: null }); backend.rpc.mockResolvedValue({ data: null, error: null }); base.onChanged.mockClear() })
 afterEach(async () => { if (renderer) await act(async () => renderer.unmount()) })
