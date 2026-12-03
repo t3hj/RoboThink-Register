@@ -124,7 +124,7 @@ export default function ImportStudents() {
       setTicketMap(Object.fromEntries(tickets.map((t) => [t, suggestSubscriptionId(t === NO_TICKET ? null : t, subscriptions) ?? ''])))
     } catch (error) {
       setParsed(null)
-      notify(`That file could not be read. Please upload the .xlsx register downloaded from Pebble. ${error instanceof Error ? error.message : ''}`, 'error')
+      notify(`That file could not be read. Please upload a .xlsx spreadsheet with a child-name column. ${error instanceof Error ? error.message : ''}`, 'error')
     } finally {
       setReading(false)
     }
@@ -219,7 +219,7 @@ export default function ImportStudents() {
 
   return (
     <div>
-      <PageHeader title="Import students from Pebble" subtitle="Upload a register download to add a venue's students in one go" accent="green" eyebrow="Bulk add" />
+      <PageHeader title="Import students from a spreadsheet" subtitle="Upload a spreadsheet to add a venue's students — or fill in missing details for students already here" accent="green" eyebrow="Bulk add" />
 
       {result && (
         <section className="card p-4 mb-5" role="status">
@@ -244,7 +244,7 @@ export default function ImportStudents() {
             </select>
           </label>
           <label className="text-sm block">
-            <span className="block text-slate-600 mb-1">2. Pebble register (.xlsx)</span>
+            <span className="block text-slate-600 mb-1">2. Student spreadsheet (.xlsx)</span>
             <input type="file" accept=".xlsx" className="w-full text-sm" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = '' }} disabled={busy || reading || !centreId} />
           </label>
         </div>

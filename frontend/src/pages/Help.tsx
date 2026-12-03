@@ -27,21 +27,21 @@ const GUIDES: Guide[] = [
     tip: 'Pick the starting lesson carefully — the register recommends the next lesson from it.',
   },
   {
-    id: 'import-pebble',
-    title: 'Import a venue from Pebble (admins and managers)',
-    summary: 'Add many students at once from a Pebble register download.',
+    id: 'import-spreadsheet',
+    title: 'Import students from a spreadsheet (admins and managers)',
+    summary: 'Add many students at once from a spreadsheet.',
     steps: [
-      'Download the activity register from Pebble as a spreadsheet (.xlsx).',
-      'Open Import from Pebble, choose the venue, then choose the file.',
+      'Use a spreadsheet (.xlsx) with a child-name column — a Pebble register download or the manager’s tracker.',
+      'Open Import students, choose the venue, then choose the file.',
       'Check the day and start time, match the ticket to a subscription, and read the preview.',
       'Press Import. Existing students are matched by name, so nobody is duplicated.',
     ],
-    tip: 'Only name, date of birth, mobile, email and ticket are used. Medical, SEN and everything else in the file is ignored.',
+    tip: 'Only name, date of birth, mobile, email, ticket, start date and parent name are used. Medical, SEN and everything else in the file is ignored.',
   },
   {
     id: 'starting-lesson',
     title: 'Set a student’s starting lesson',
-    summary: 'Students imported from Pebble have no lesson until someone chooses it.',
+    summary: 'Students imported from a spreadsheet have no lesson until someone chooses it.',
     steps: [
       'Look for “No lesson set · choose” on the register, or Dashboard, then Students needing a starting lesson.',
       'Open the student and choose their level and lesson under “Choose starting lesson”.',

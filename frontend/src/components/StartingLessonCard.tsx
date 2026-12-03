@@ -12,7 +12,7 @@ interface Props {
 }
 
 /** For a student with no current lesson yet (for example one imported from
- *  Pebble): pick the level and lesson they are on. Goes through a database
+ *  a spreadsheet): pick the level and lesson they are on. Goes through a database
  *  function that only works while the student has no lesson, so it can never
  *  be used to rewrite an existing student's progress. */
 export default function StartingLessonCard({ studentId, studentName, onDone }: Props) {
