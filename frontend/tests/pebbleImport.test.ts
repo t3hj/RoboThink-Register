@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanName, contactFor, nameKey, parsePebbleSheet, parseUkDate, planImport, sessionSlot, suggestSubscriptionId, type ExistingStudent } from '../src/lib/pebbleImport'
+import { cleanName, contactFor, nameKey, parsePebbleSheet, parseUkDate, planImport, sessionSlot, suggestMatches, suggestSubscriptionId, type ExistingStudent } from '../src/lib/pebbleImport'
 
 // All names, numbers and emails below are invented.
 const HEADERS = ['child', 'dob', 'medical', 'photo', 'attendance', 'ticket', 'customer', 'mobile', 'SEN', 'Year/Class', 'email', 'supplier_marketing_optin']
@@ -121,6 +121,53 @@ describe('helpers', () => {
     expect(suggestSubscriptionId('Elite Monthly', subs)).toBe(1)
     expect(suggestSubscriptionId('Mystery', subs)).toBeNull()
     expect(suggestSubscriptionId(null, subs)).toBeNull()
+  })
+})
+
+describe('suggestMatches', () => {
+  const student = (over: Partial<ExistingStudent> & { full_name: string }): ExistingStudent => ({
+    id: over.full_name, date_of_birth: null, parent_contact: null, parent_name: null, date_joined: null, active: true, slots: [], ...over,
+  })
+  const r = (name: string, email: string | null = null) => ({ rowNumber: 1, name, dob: null, ticket: null, mobile: null, email, mobile2: null, email2: null, parentName: null, startDate: null, warnings: [] })
+
+  it('a parent email match outranks name similarity', () => {
+    const suggestions = suggestMatches(r('Ben Test', 'mum@example.com'), [
+      student({ full_name: 'Ben Tester' }),
+      student({ full_name: 'Zoe Other', parent_contact: '07700900001 · mum@example.com' }),
+    ])
+    expect(suggestions[0].student.full_name).toBe('Zoe Other')
+    expect(suggestions[0].reason).toBe('same parent email')
+  })
+
+  it('a first-name-only row suggests the full-name student', () => {
+    const suggestions = suggestMatches(r('Aarav'), [student({ full_name: 'Aarav Sharma' }), student({ full_name: 'Ben Test' })])
+    expect(suggestions).toHaveLength(1)
+    expect(suggestions[0].student.full_name).toBe('Aarav Sharma')
+    expect(suggestions[0].reason).toBe('same first name')
+  })
+
+  it('a first name with a similar surname says so', () => {
+    const suggestions = suggestMatches(r('Aarav Sharm'), [student({ full_name: 'Aarav Sharma' })])
+    expect(suggestions[0].reason).toBe('same first name, similar surname')
+  })
+
+  it('a spelling variant of the first name still suggests', () => {
+    const suggestions = suggestMatches(r('Arav'), [student({ full_name: 'Aarav Sharma' })])
+    expect(suggestions).toHaveLength(1)
+    expect(suggestions[0].reason).toBe('similar first name')
+  })
+
+  it('returns nothing when no student looks plausible', () => {
+    expect(suggestMatches(r('Zed Zebra'), [student({ full_name: 'Ada Example' }), student({ full_name: 'Ben Test' })])).toEqual([])
+  })
+
+  it('returns at most two candidates, best first', () => {
+    const suggestions = suggestMatches(r('Aarav'), [
+      student({ full_name: 'Aarav Sharma' }),
+      student({ full_name: 'Aarav Patel' }),
+      student({ full_name: 'Aarav Jones' }),
+    ])
+    expect(suggestions).toHaveLength(2)
   })
 })
 
@@ -256,6 +303,52 @@ describe('planImport with surname overrides', () => {
   })
 })
 
+
+describe('planImport with manual links', () => {
+  const slot = { day: 'Tuesday', time: '15:15' }
+  const student = (over: Partial<ExistingStudent> & { full_name: string }): ExistingStudent => ({
+    id: over.full_name, date_of_birth: null, parent_contact: null, parent_name: null, date_joined: null, active: true, slots: [], ...over,
+  })
+  const r = (name: string, dob: string | null = null) => ({ rowNumber: 1, name, dob, ticket: null, mobile: '07700900001', email: null, mobile2: null, email2: null, parentName: null, startDate: null, warnings: [] })
+
+  it('a linked create becomes an update with fills and a date correction', () => {
+    const row = { ...r('Aarav'), parentName: 'Mum Example', startDate: '2024-09-12' }
+    const plan = planImport([row], [student({ full_name: 'Aarav Sharma', id: 'sharma', date_joined: '2026-09-01', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot, undefined, { 0: 'sharma' })[0]
+    expect(plan.action).toBe('unchanged')
+    expect(plan.existing?.id).toBe('sharma')
+    expect(plan.fillContact).toBe(true)
+    expect(plan.fillParentName).toBe(true)
+    expect(plan.fillJoined).toBe(false)
+    expect(plan.correctJoined).toBe(true)
+  })
+
+  it('a linked row without the session is planned to add one', () => {
+    const plan = planImport([r('Aarav')], [student({ full_name: 'Aarav Sharma', id: 'sharma', slots: [{ day: 'Saturday', time: '10:00:00' }] })], slot, undefined, { 0: 'sharma' })[0]
+    expect(plan.action).toBe('add_session')
+    expect(plan.existing?.id).toBe('sharma')
+  })
+
+  it('unlinking returns the row to a create', () => {
+    const plans = planImport([r('Aarav')], [student({ full_name: 'Aarav Sharma', id: 'sharma' })], slot)
+    expect(plans[0].action).toBe('create')
+  })
+
+  it('a link to an inactive student is left alone', () => {
+    const plan = planImport([r('Aarav')], [student({ full_name: 'Aarav Sharma', id: 'sharma', active: false })], slot, undefined, { 0: 'sharma' })[0]
+    expect(plan.action).toBe('needs_attention')
+    expect(plan.existing?.id).toBe('sharma')
+  })
+
+  it('a link to an unknown id falls back to normal planning', () => {
+    const plan = planImport([r('Aarav')], [student({ full_name: 'Aarav Sharma', id: 'sharma' })], slot, undefined, { 0: 'gone' })[0]
+    expect(plan.action).toBe('create')
+  })
+
+  it('a linked row still counts as seen, so a later identical row is a duplicate', () => {
+    const plans = planImport([r('Aarav'), r('Aarav')], [student({ full_name: 'Aarav Sharma', id: 'sharma', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot, undefined, { 0: 'sharma' })
+    expect(plans.map((p) => p.action)).toEqual(['unchanged', 'duplicate_in_file'])
+  })
+})
 
 describe('Pebble export variations', () => {
   it('finds the child column after booking reference columns', () => {

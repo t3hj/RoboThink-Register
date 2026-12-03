@@ -2,7 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import ImportStudents from '../src/pages/ImportStudents'
-const mock = vi.hoisted(() => ({ read: vi.fn(), load: vi.fn(), insert: vi.fn(), schedules: vi.fn(), notify: vi.fn() }))
+const mock = vi.hoisted(() => ({ read: vi.fn(), load: vi.fn(), insert: vi.fn(), schedules: vi.fn(), notify: vi.fn(), update: vi.fn() }))
 vi.mock('read-excel-file/browser', () => ({ readSheet: mock.read }))
 vi.mock('../src/lib/brand', () => ({ useBrand: () => ({ activeBrand: 'robothink' }) }))
 vi.mock('../src/lib/centres', () => ({ useCentres: () => ({ selectedCentreId: 'centre', activeCentres: [{ id: 'centre', name: 'Test centre' }] }) }))
@@ -10,7 +10,7 @@ vi.mock('../src/components/Toast', () => ({ useToast: () => ({ notify: mock.noti
 vi.mock('../src/lib/supabaseClient', () => ({ supabase: { from: (table: string) => {
   if (table === 'subscriptions') return { select: () => ({ order: async () => ({ data: [{ id: 1, name: 'Term Time' }] }) }) }
   if (table === 'student_schedules') return { insert: mock.schedules }
-  return { select: () => ({ eq: () => ({ order: () => ({ range: (from: number, to: number) => from ? Promise.resolve({ data: [], error: null }) : mock.load(from, to) }) }) }), insert: mock.insert }
+  return { select: () => ({ eq: () => ({ order: () => ({ range: (from: number, to: number) => from ? Promise.resolve({ data: [], error: null }) : mock.load(from, to) }) }) }), insert: mock.insert, update: (patch: unknown) => ({ eq: (_col: string, value: unknown) => { mock.update(patch, value); return Promise.resolve({ error: null }) } }) }
 } } }))
 let renderer: ReactTestRenderer
 const importButton = () => renderer.root.findAllByType('button').find(b => b.children.join('').startsWith('Import '))!
@@ -23,6 +23,7 @@ beforeEach(() => {
   mock.load.mockReset().mockResolvedValue({ data: [], error: null })
   mock.insert.mockReset().mockResolvedValue({ error: null })
   mock.schedules.mockReset().mockResolvedValue({ error: null })
+  mock.update.mockReset()
   mock.notify.mockReset()
 })
 afterEach(async () => { if (renderer) await act(async () => renderer.unmount()) })
@@ -77,6 +78,46 @@ it('lets a blocked row be skipped instead, and never imports it', async () => {
   await act(async () => importButton().props.onClick())
   expect(mock.insert).toHaveBeenCalledTimes(1)
   expect(mock.insert.mock.calls[0][0].map((r: { full_name: string }) => r.full_name)).toEqual(['Aarav'])
+})
+it('lets a new-looking row be linked to a suggested student instead of creating one', async () => {
+  mock.read.mockResolvedValue([['child', 'ticket', 'email'], ['Aarav', 'Full Term Ticket', 'mum@example.com']])
+  mock.load.mockResolvedValue({ data: [{ id: 'sharma', full_name: 'Aarav Sharma', active: true, parent_contact: null, student_schedules: [] }], error: null })
+  await mountAndRead()
+  expect(importButton().props.disabled).toBe(false)
+  expect(JSON.stringify(renderer.toJSON())).toContain('Is this Aarav Sharma? (same first name)')
+  await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Yes, this is them')!.props.onClick() })
+  expect(JSON.stringify(renderer.toJSON())).toContain('Linked to Aarav Sharma')
+  expect(JSON.stringify(renderer.toJSON())).toContain('Will update Aarav Sharma')
+  await act(async () => importButton().props.onClick())
+  expect(mock.insert).not.toHaveBeenCalled()
+  expect(mock.update).toHaveBeenCalledTimes(1)
+  expect(mock.update.mock.calls[0][0]).toMatchObject({ parent_contact: 'mum@example.com' })
+  expect(mock.update.mock.calls[0][1]).toBe('sharma')
+})
+it('lets a row be linked by searching for any existing student', async () => {
+  mock.read.mockResolvedValue([['child', 'ticket', 'email'], ['Aarav', 'Full Term Ticket', 'mum@example.com']])
+  mock.load.mockResolvedValue({ data: [{ id: 'zara', full_name: 'Zara Patel', active: true, parent_contact: null, student_schedules: [] }], error: null })
+  await mountAndRead()
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('Is this')
+  const search = renderer.root.findByProps({ placeholder: 'Search students…' })
+  await act(async () => { search.props.onChange({ target: { value: 'Zara' } }) })
+  await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Link')!.props.onClick() })
+  expect(JSON.stringify(renderer.toJSON())).toContain('Linked to Zara Patel')
+  await act(async () => importButton().props.onClick())
+  expect(mock.insert).not.toHaveBeenCalled()
+  expect(mock.update).toHaveBeenCalledTimes(1)
+  expect(mock.update.mock.calls[0][1]).toBe('zara')
+})
+it('adds the session to the linked student instead of creating one', async () => {
+  mock.read.mockResolvedValue([['Date of session', '07/11/2026'], ['Time of session', '10:00'], ['child', 'ticket'], ['Aarav', 'Full Term Ticket']])
+  mock.load.mockResolvedValue({ data: [{ id: 'sharma', full_name: 'Aarav Sharma', active: true, parent_contact: 'old', student_schedules: [] }], error: null })
+  await mountAndRead()
+  await act(async () => { renderer.root.findAllByType('button').find((b) => b.children.join('') === 'Yes, this is them')!.props.onClick() })
+  expect(JSON.stringify(renderer.toJSON())).toContain('Will add a session for Aarav Sharma')
+  await act(async () => importButton().props.onClick())
+  expect(mock.insert).not.toHaveBeenCalled()
+  expect(mock.schedules).toHaveBeenCalledTimes(1)
+  expect(mock.schedules.mock.calls[0][0][0]).toMatchObject({ student_id: 'sharma', day_of_week: 'Saturday', start_time: '10:00' })
 })
 it('allows a names-only export once staff choose its subscription and session', async () => {
   mock.read.mockResolvedValue([['Child name'], ['Ada Example']])
