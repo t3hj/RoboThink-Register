@@ -245,8 +245,22 @@ const sameSlot = (a: { day: string; time: string | null }, b: { day: string; tim
  *  existing one, or leave it alone. Never overwrites existing details: DOB,
  *  contact and parent name are only filled where the student has none. The
  *  one exception is date joined: a start date in the file that differs from
- *  the stored one is an intentional correction, flagged as correctJoined. */
-export function planImport(rows: PebbleRow[], existing: ExistingStudent[], slot: { day: string; time: string | null } | null): RowPlan[] {
+ *  the stored one is an intentional correction, flagged as correctJoined.
+ *
+ *  `surnameOverrides` maps a row index to a surname the user typed for that
+ *  row. The row is planned under its full name ("Aarav" + "Sharma"), and the
+ *  same duplicate and ambiguity checks run on the overridden names, so two
+ *  rows given the same surname stay blocked as duplicates. */
+export function planImport(
+  rows: PebbleRow[],
+  existing: ExistingStudent[],
+  slot: { day: string; time: string | null } | null,
+  surnameOverrides?: Record<number, string>,
+): RowPlan[] {
+  const effectiveRows = rows.map((row, i) => {
+    const surname = cleanName(surnameOverrides?.[i] ?? '')
+    return surname ? { ...row, name: `${row.name} ${surname}` } : row
+  })
   const byName = new Map<string, ExistingStudent[]>()
   for (const s of existing) {
     const key = nameKey(s.full_name)
@@ -254,7 +268,7 @@ export function planImport(rows: PebbleRow[], existing: ExistingStudent[], slot:
   }
   const seen = new Set<string>()
 
-  return rows.map((row): RowPlan => {
+  return effectiveRows.map((row): RowPlan => {
     const key = nameKey(row.name)
     const fileKey = `${key}|${row.dob ?? ''}`
     if (seen.has(fileKey) || seen.has(`${key}|`) || (!row.dob && [...seen].some((k) => k.startsWith(`${key}|`)))) {

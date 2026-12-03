@@ -203,6 +203,59 @@ describe('planImport', () => {
   })
 })
 
+describe('planImport with surname overrides', () => {
+  const slot = { day: 'Tuesday', time: '15:15' }
+  const student = (over: Partial<ExistingStudent> & { full_name: string }): ExistingStudent => ({
+    id: over.full_name, date_of_birth: null, parent_contact: null, parent_name: null, date_joined: null, active: true, slots: [], ...over,
+  })
+  const r = (name: string, dob: string | null = null) => ({ rowNumber: 1, name, dob, ticket: null, mobile: '07700900001', email: null, mobile2: null, email2: null, parentName: null, startDate: null, warnings: [] })
+
+  it('a surname resolves a duplicate in the file to two new students', () => {
+    const plans = planImport([r('Aarav'), r('Aarav')], [], slot, { 1: 'Sharma' })
+    expect(plans.map((p) => p.action)).toEqual(['create', 'create'])
+    expect(plans[1].row.name).toBe('Aarav Sharma')
+  })
+
+  it('the same surname on both rows stays blocked as a duplicate', () => {
+    const plans = planImport([r('Aarav'), r('Aarav')], [], slot, { 0: 'Sharma', 1: 'Sharma' })
+    expect(plans.map((p) => p.action)).toEqual(['create', 'duplicate_in_file'])
+  })
+
+  it('a surname that matches one existing student resolves to an update', () => {
+    const plans = planImport([r('Aarav'), r('Aarav')], [student({ full_name: 'Aarav Sharma', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot, { 1: 'Sharma' })
+    expect(plans[0].action).toBe('create')
+    expect(plans[1].action).toBe('unchanged')
+    expect(plans[1].existing?.full_name).toBe('Aarav Sharma')
+    expect(plans[1].fillContact).toBe(true)
+  })
+
+  it('a surname resolves a single row to the matching student', () => {
+    const plans = planImport([r('Aarav')], [student({ full_name: 'Aarav Sharma', slots: [{ day: 'Tuesday', time: '15:15:00' }] })], slot, { 0: 'Sharma' })
+    expect(plans[0].action).toBe('unchanged')
+    expect(plans[0].existing?.full_name).toBe('Aarav Sharma')
+  })
+
+  it('a surname that still matches several students stays blocked', () => {
+    const plans = planImport(
+      [r('Sam')],
+      [student({ full_name: 'Sam Smith', id: '1' }), student({ full_name: 'Sam Smith', id: '2' })],
+      slot,
+      { 0: 'Smith' },
+    )
+    expect(plans[0].action).toBe('needs_attention')
+  })
+
+  it('an empty surname override is ignored', () => {
+    const plans = planImport([r('Aarav'), r('Aarav')], [], slot, { 1: '   ' })
+    expect(plans.map((p) => p.action)).toEqual(['create', 'duplicate_in_file'])
+  })
+
+  it('title-cases a lower-case surname', () => {
+    const plans = planImport([r('Aarav'), r('Aarav')], [], slot, { 1: 'sharma' })
+    expect(plans[1].row.name).toBe('Aarav Sharma')
+  })
+})
+
 
 describe('Pebble export variations', () => {
   it('finds the child column after booking reference columns', () => {
