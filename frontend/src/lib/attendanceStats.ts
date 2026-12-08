@@ -7,11 +7,11 @@ type AttendanceLike = Pick<Attendance, 'status'> & Partial<Pick<Attendance, 'dat
 /** How a single attendance row counts towards a student's attendance record.
  *  - attended: a regular session the student came to
  *  - missed:   an absence nobody has made up
- *  - made_up:  an absence covered by a catch-up/special session shortly
+ *  - made_up:  an absence covered by a catch-up/special/camp session shortly
  *              before or after it (not counted against the student)
- *  - extra:    a catch-up/special session that attended — it either made up
- *              an absence (above) or is a bonus session; never inflates the %
- *  - extra_missed: a missed catch-up/special; does not add another owed class
+ *  - extra:    a catch-up/special/camp session that attended — it either made up
+ *              absences (above) or is a bonus session; never inflates the %
+ *  - extra_missed: a missed catch-up/special/camp session; does not add another owed class
  *  - pending:  'Not Arrived' — the register hasn't been marked yet */
 export type AttendanceKind = 'attended' | 'missed' | 'made_up' | 'extra' | 'extra_missed' | 'pending'
 
@@ -27,20 +27,34 @@ export const MAKE_UP_DAYS_AFTER = Infinity
  *  catch_up false for it) so the rule holds even for rows read before the
  *  migration's trigger change lands. */
 const isCreativeWeekSession = (r: AttendanceLike) => r.session_type === 'creative_week'
-const isExtraSession = (r: AttendanceLike) => !isCreativeWeekSession(r) && (r.session_type === 'catch_up' || r.session_type === 'special' || r.catch_up === true)
+const isCampSession = (r: AttendanceLike) => r.session_type === 'camp_full' || r.session_type === 'camp_half'
+const isExtraSession = (r: AttendanceLike) => !isCreativeWeekSession(r) && (r.session_type === 'catch_up' || r.session_type === 'special' || isCampSession(r) || r.catch_up === true)
+
+/** How many missed sessions one attended extra session can cover. A full
+ *  day at camp covers two missed classes; a half day at camp, or any other
+ *  extra session, covers one. */
+export function makeUpCapacity(r: AttendanceLike): number {
+  return r.session_type === 'camp_full' ? 2 : 1
+}
 const didAttend = (status: AttendanceStatus) => status === 'Arrived' || status === 'Completed'
 
 function daysBetween(a: string, b: string): number {
   return Math.round((parseISODate(b).getTime() - parseISODate(a).getTime()) / 86_400_000)
 }
 
-/** Classifies every row, pairing each absence one-to-one with the nearest
- *  unused catch-up/special session in the make-up window. Rows without a
- *  date or session_type are treated as ordinary regular sessions, so callers
- *  that only have a status still get the plain attended/(attended+absent)
- *  result. Returns new objects in the same order as the input. */
-export function classifyAttendance<T extends AttendanceLike>(rows: T[]): (T & { kind: AttendanceKind; makeUpDate?: string; absenceDate?: string })[] {
+/** Classifies every row, pairing each absence with the nearest unused
+ *  extra session (catch-up, special or camp) in the make-up window. A full
+ *  camp day can cover two absences and a half camp day one; every other
+ *  extra session covers one. Rows without a date or session_type are
+ *  treated as ordinary regular sessions, so callers that only have a status
+ *  still get the plain attended/(attended+absent) result. Returns new
+ *  objects in the same order as the input. A made-up absence carries
+ *  makeUpDate (the session that covered it); an extra session that covered
+ *  absences carries absenceDate (the first) and absenceDates (all of them,
+ *  oldest first). */
+export function classifyAttendance<T extends AttendanceLike>(rows: T[]): (T & { kind: AttendanceKind; makeUpDate?: string; absenceDate?: string; absenceDates?: string[] })[] {
   const pairs = new Map<number, number>()
+  const coveredBy = new Map<number, number[]>()
   const kinds: AttendanceKind[] = rows.map((r) => {
     if (r.status === 'Not Arrived') return 'pending'
     if (r.status === 'Absent') return isExtraSession(r) ? 'extra_missed' : 'missed'
@@ -51,12 +65,17 @@ export function classifyAttendance<T extends AttendanceLike>(rows: T[]): (T & { 
     .map((r, i) => ({ r, i }))
     .filter(({ i }) => kinds[i] === 'missed' && rows[i].date)
     .sort((a, b) => a.r.date!.localeCompare(b.r.date!))
-  const used = new Set<number>()
+  // Remaining make-up credit per extra session. A full camp day starts
+  // with two; every other extra session starts with one.
+  const remaining = new Map<number, number>()
+  rows.forEach((r, j) => {
+    if (kinds[j] === 'extra' && r.date && didAttend(r.status)) remaining.set(j, makeUpCapacity(r))
+  })
   for (const { r: absence, i } of absences) {
     let best = -1
     let bestGap = Infinity
     rows.forEach((candidate, j) => {
-      if (used.has(j) || kinds[j] !== 'extra' || !candidate.date || !didAttend(candidate.status)) return
+      if ((remaining.get(j) ?? 0) <= 0 || !candidate.date || !didAttend(candidate.status)) return
       if (candidate.student_id !== absence.student_id) return
       const gap = daysBetween(absence.date!, candidate.date)
       if (gap < -MAKE_UP_DAYS_BEFORE || gap > MAKE_UP_DAYS_AFTER) return
@@ -68,14 +87,20 @@ export function classifyAttendance<T extends AttendanceLike>(rows: T[]): (T & { 
       }
     })
     if (best >= 0) {
-      used.add(best)
+      remaining.set(best, (remaining.get(best) ?? 0) - 1)
       kinds[i] = 'made_up'
       pairs.set(i, best)
-      pairs.set(best, i)
+      coveredBy.set(best, [...(coveredBy.get(best) ?? []), i])
     }
   }
-  return rows.map((r, i) => ({ ...r, kind: kinds[i], ...(pairs.has(i) ? kinds[i] === 'made_up'
-    ? { makeUpDate: rows[pairs.get(i)!].date } : { absenceDate: rows[pairs.get(i)!].date } : {}) }))
+  return rows.map((r, i) => {
+    if (kinds[i] === 'made_up') return { ...r, kind: kinds[i], makeUpDate: rows[pairs.get(i)!].date }
+    if (coveredBy.has(i)) {
+      const covered = coveredBy.get(i)!.map((idx) => rows[idx].date!)
+      return { ...r, kind: kinds[i], absenceDate: covered[0], absenceDates: covered }
+    }
+    return { ...r, kind: kinds[i] }
+  })
 }
 
 export interface AttendanceSummary {

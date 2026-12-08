@@ -35,8 +35,10 @@ export function studentAttendance(attendance: Attendance[], sessions: Session[],
       // A Creative Week session is a normal session: it is never an extra
       // one, even if the row still carries a stale catch_up flag from
       // before the trigger change. Only a second recorded session the same
-      // day is extra for it, as for any other session.
-      const extra = index > 0 || (mark?.session_type !== 'creative_week' && (mark?.session_type === 'catch_up' || mark?.session_type === 'special' || mark?.catch_up === true))
+      // day is extra for it, as for any other session. Camp sessions are
+      // extra sessions too, so they pair with absences instead of counting
+      // as regular attendance.
+      const extra = index > 0 || (mark?.session_type !== 'creative_week' && (mark?.session_type === 'catch_up' || mark?.session_type === 'special' || mark?.session_type === 'camp_full' || mark?.session_type === 'camp_half' || mark?.catch_up === true))
       units.push({
         id: session.id,
         student_id: mark?.student_id ?? session.student_id ?? attendance[0]?.student_id,

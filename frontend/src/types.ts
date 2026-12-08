@@ -155,7 +155,7 @@ export interface LessonRecord {
   lessons?: { title: string } | null
 }
 
-export type AttendanceSessionType = 'regular' | 'catch_up' | 'special' | 'creative_week'
+export type AttendanceSessionType = 'regular' | 'catch_up' | 'special' | 'creative_week' | 'camp_full' | 'camp_half'
 
 /** One themed week (Monday to Sunday) at the start of a month, set up in
  *  advance by an admin. RoboThink only — Creative IQ has no Creative Week. */

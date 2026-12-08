@@ -100,6 +100,7 @@ export default function SessionEntryRow({
 
   const state: RegisterAttendanceState = attendanceState(attendance?.status)
   const isCreativeWeek = attendance?.session_type === 'creative_week'
+  const isCamp = attendance?.session_type === 'camp_full' || attendance?.session_type === 'camp_half'
   const lessonById = useMemo(() => new Map(lessons.map((l) => [l.id, l])), [lessons])
   // The same history-derived lesson shown in LessonsToday, with the stored
   // current lesson used only when progression has no applicable history.
@@ -113,7 +114,7 @@ export default function SessionEntryRow({
   )
   const defaultLessonId = recommendedLesson?.id ?? (expectedLesson === undefined ? lessonsInLevel[0]?.id ?? '' : '')
 
-  const showBlankFormAutomatically = !isRemediationDue(plan) && state === 'attended' && sessionsToday.length === 0 && !editingSessionId && !hasRecordedSession && !isCreativeWeek
+  const showBlankFormAutomatically = !isRemediationDue(plan) && state === 'attended' && sessionsToday.length === 0 && !editingSessionId && !hasRecordedSession && !isCreativeWeek && !isCamp
   const formOpen = draft != null || showBlankFormAutomatically
   const activeDraft: Draft | null = draft ?? (showBlankFormAutomatically ? blankDraft(defaultLessonId) : null)
 
@@ -438,9 +439,11 @@ export default function SessionEntryRow({
             {/* A Creative Week session needs no session details: the
                 attendance mark is the whole record, so it reads as recorded
                 instead of "Needs recording" — and without the amber warning
-                style. A linked lesson still shows its recorded count. */}
-            <span className={`badge ${draft || (sessionsToday.length === 0 && !isCreativeWeek) ? 'badge-assess' : ''}`}>
-              {pendingSave ? 'Recorded · update pending' : draft ? 'Unsaved changes' : sessionsToday.length > 0 ? `${sessionsToday.length} recorded${sessionsToday.at(-1)?.outcome === 'not_finished' ? ' · not finished' : ''}` : hasRecordedSession ? 'Recorded · refreshing' : isCreativeWeek ? 'Creative Week' : 'Needs recording'}
+                style. A linked lesson still shows its recorded count. A camp
+                session is the same: the attendance mark is the whole record,
+                and it never needs a lesson outcome. */}
+            <span className={`badge ${draft || (sessionsToday.length === 0 && !isCreativeWeek && !isCamp) ? 'badge-assess' : ''}`}>
+              {pendingSave ? 'Recorded · update pending' : draft ? 'Unsaved changes' : sessionsToday.length > 0 ? `${sessionsToday.length} recorded${sessionsToday.at(-1)?.outcome === 'not_finished' ? ' · not finished' : ''}` : hasRecordedSession ? 'Recorded · refreshing' : isCreativeWeek ? 'Creative Week' : isCamp ? (attendance?.session_type === 'camp_full' ? 'Camp — full day' : 'Camp — half day') : 'Needs recording'}
             </span>
             <span className="text-slate-600 group-open:rotate-180" aria-hidden>⌄</span>
           </summary>

@@ -34,13 +34,14 @@ export interface RecordedOutcome {
 /** The client-side version of the missing-outcome join, used when the
  * get_missing_outcomes RPC has not been applied to the live database yet.
  * A Creative Week session needs no lesson outcome, so it is never missing
- * — the same rule the RPC applies. A present mark is missing only when no
- * recorded outcome exists for the same centre + student + date. */
+ * — the same rule the RPC applies. A camp session needs no lesson outcome
+ * either. A present mark is missing only when no recorded outcome exists
+ * for the same centre + student + date. */
 export function computeMissingOutcomes(present: PresentMark[], outcomes: RecordedOutcome[]): MissingOutcomeRow[] {
   const key = (row: { centre_id: string; student_id: string; date: string }) => [row.centre_id, row.student_id, row.date].join('/')
   const recorded = new Set(outcomes.map(key))
   return present
-    .filter((row) => row.session_type !== 'creative_week')
+    .filter((row) => row.session_type !== 'creative_week' && row.session_type !== 'camp_full' && row.session_type !== 'camp_half')
     .filter((row) => !recorded.has(key(row)))
     .map((row) => ({ centre_id: row.centre_id, student_id: row.student_id, date: row.date }))
 }
