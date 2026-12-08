@@ -570,11 +570,15 @@ export default function ManagementDashboard() {
                                       : 'Not marked'}
                           {row.session_type === 'creative_week'
                             ? ' · Creative Week'
-                            : row.session_type === 'special'
-                              ? ' · special'
-                              : row.kind === 'extra' || row.catch_up || row.session_type === 'catch_up'
-                                ? ' · catch-up'
-                                : ''}
+                            : row.session_type === 'camp_full'
+                              ? ' · camp (full day)'
+                              : row.session_type === 'camp_half'
+                                ? ' · camp (half day)'
+                                : row.session_type === 'special'
+                                  ? ' · special'
+                                  : row.kind === 'extra' || row.catch_up || row.session_type === 'catch_up'
+                                    ? ' · catch-up'
+                                    : ''}
                         </span>
                       </li>
                     ))}

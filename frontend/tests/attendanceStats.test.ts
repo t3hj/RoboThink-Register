@@ -116,7 +116,7 @@ describe('sessionTimeBreakdown — computed from actual schedule data, never har
 import { classifyAttendance, summariseAttendance, isExpectedOnDate, findUnmarkedSessions } from '../src/lib/attendanceStats'
 import type { Student } from '../src/types'
 
-const row = (date: string, status: 'Arrived' | 'Completed' | 'Absent' | 'Not Arrived', session_type: 'regular' | 'catch_up' | 'special' | 'creative_week' = 'regular') => ({
+const row = (date: string, status: 'Arrived' | 'Completed' | 'Absent' | 'Not Arrived', session_type: 'regular' | 'catch_up' | 'special' | 'creative_week' | 'camp_full' | 'camp_half' = 'regular') => ({
   date,
   status,
   session_type,
@@ -175,6 +175,78 @@ describe('make-up sessions', () => {
   it('a made-up absence does not trigger the missed flags', () => {
     const rows = [row('2026-09-10', 'Absent'), row('2026-09-12', 'Completed', 'catch_up'), row('2026-09-03', 'Completed')]
     expect(attendanceFlag({ rows, today: '2026-09-14', hasSchedule: true })).toBeNull()
+  })
+})
+
+describe('camp sessions — one missed class is half a camp session, two are a full day', () => {
+  it('a full camp day covers two absences and names both of them', () => {
+    const rows = [row('2026-10-03', 'Absent'), row('2026-10-10', 'Absent'), row('2026-10-28', 'Completed', 'camp_full')]
+    const classified = classifyAttendance(rows)
+    expect(classified.map((r) => r.kind)).toEqual(['made_up', 'made_up', 'extra'])
+    expect(classified[0].makeUpDate).toBe('2026-10-28')
+    expect(classified[1].makeUpDate).toBe('2026-10-28')
+    expect(classified[2].absenceDates).toEqual(['2026-10-03', '2026-10-10'])
+    expect(classified[2].absenceDate).toBe('2026-10-03')
+    expect(summariseAttendance(rows)).toEqual({ attended: 0, missed: 0, madeUp: 2, extra: 1 })
+  })
+
+  it('a half camp day covers one absence only', () => {
+    const rows = [row('2026-10-03', 'Absent'), row('2026-10-10', 'Absent'), row('2026-10-28', 'Completed', 'camp_half')]
+    const kinds = classifyAttendance(rows).map((r) => r.kind)
+    expect(kinds.filter((k) => k === 'made_up')).toHaveLength(1)
+    expect(kinds.filter((k) => k === 'missed')).toHaveLength(1)
+    expect(summariseAttendance(rows)).toEqual({ attended: 0, missed: 1, madeUp: 1, extra: 1 })
+  })
+
+  it('a half camp day plus a catch-up together cover two absences', () => {
+    const rows = [
+      row('2026-10-03', 'Absent'),
+      row('2026-10-10', 'Absent'),
+      row('2026-10-17', 'Completed', 'catch_up'),
+      row('2026-10-28', 'Completed', 'camp_half'),
+    ]
+    expect(summariseAttendance(rows)).toEqual({ attended: 0, missed: 0, madeUp: 2, extra: 2 })
+  })
+
+  it('a full camp day counts two sessions in the attended + made-up count, without inflating the percentage', () => {
+    // Eight regular sessions attended, two missed shortly before the camp day, both covered by one full camp day.
+    const rows = [
+      ...['2026-09-05', '2026-09-12', '2026-09-19', '2026-09-26', '2026-10-03', '2026-10-10', '2026-10-17', '2026-10-24'].map((d) => row(d, 'Completed')),
+      row('2026-10-21', 'Absent'),
+      row('2026-10-27', 'Absent'),
+      row('2026-10-28', 'Completed', 'camp_full'),
+    ]
+    const summary = summariseAttendance(rows)
+    expect(summary).toEqual({ attended: 8, missed: 0, madeUp: 2, extra: 1 })
+    expect(summary.attended + summary.madeUp).toBe(10)
+    expect(attendancePercentage(rows)).toBe(100)
+  })
+
+  it('a bonus camp day with no absence to cover never raises the percentage', () => {
+    // The camp day is too far before the absence to cover it, so the miss
+    // stands and the extra session adds nothing to the rate.
+    const rows = [row('2026-08-01', 'Completed', 'camp_full'), row('2026-09-01', 'Completed'), row('2026-09-08', 'Absent')]
+    expect(attendancePercentage(rows)).toBe(50)
+    expect(summariseAttendance(rows)).toEqual({ attended: 1, missed: 1, madeUp: 0, extra: 1 })
+    // And with no absences at all, a camp day is just an extra session.
+    const onlyCamp = [row('2026-09-01', 'Completed'), row('2026-10-28', 'Completed', 'camp_full')]
+    expect(summariseAttendance(onlyCamp)).toEqual({ attended: 1, missed: 0, madeUp: 0, extra: 1 })
+    expect(attendancePercentage(onlyCamp)).toBe(100)
+  })
+
+  it('a missed camp day does not add another owed session', () => {
+    const rows = [row('2026-09-01', 'Completed'), row('2026-09-08', 'Absent'), row('2026-10-28', 'Absent', 'camp_full')]
+    expect(classifyAttendance(rows).map((r) => r.kind)).toEqual(['attended', 'missed', 'extra_missed'])
+    expect(summariseAttendance(rows)).toEqual({ attended: 1, missed: 1, madeUp: 0, extra: 0 })
+  })
+
+  it('camp sessions follow the same make-up window as catch-ups', () => {
+    // A camp day more than a week before the absence does not cover it.
+    const rows = [row('2026-10-28', 'Completed', 'camp_full'), row('2026-11-14', 'Absent')]
+    expect(summariseAttendance(rows).missed).toBe(1)
+    // A camp day after the absence covers it, with no deadline.
+    const later = [row('2026-09-05', 'Absent'), row('2026-10-28', 'Completed', 'camp_full')]
+    expect(summariseAttendance(later).missed).toBe(0)
   })
 })
 

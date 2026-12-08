@@ -113,7 +113,11 @@ export function managementAnalytics(data: ManagementData, from: string, to: stri
       (row.session_type !== 'creative_week' &&
         row.status !== 'Arrived' &&
         row.status !== 'Completed' &&
-        (row.catch_up || row.session_type === 'catch_up' || row.session_type === 'special')),
+        (row.catch_up ||
+          row.session_type === 'catch_up' ||
+          row.session_type === 'special' ||
+          row.session_type === 'camp_full' ||
+          row.session_type === 'camp_half')),
   )
   // Future bookings are displayed but cannot provide make-up credit.
   for (const mark of attendance) {
@@ -122,7 +126,11 @@ export function managementAnalytics(data: ManagementData, from: string, to: stri
       mark.date < from ||
       mark.date > to ||
       mark.session_type === 'creative_week' ||
-      !(mark.catch_up || mark.session_type === 'catch_up' || mark.session_type === 'special')
+      !(mark.catch_up ||
+        mark.session_type === 'catch_up' ||
+        mark.session_type === 'special' ||
+        mark.session_type === 'camp_full' ||
+        mark.session_type === 'camp_half')
     )
       continue
     const student = studentById.get(mark.student_id)

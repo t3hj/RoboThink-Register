@@ -123,6 +123,22 @@ describe('marking a session as Creative Week', () => {
   })
 })
 
+describe('camp sessions in the register row', () => {
+  it('the lesson form does not auto-open for a camp session', async () => {
+    await act(async () => { renderer = create(<SessionEntryRow {...base} attendance={{ status: 'Arrived', session_type: 'camp_half' } as Attendance} />) })
+    expect(button('Save')).toBeUndefined()
+  })
+
+  it('a camp session with no recorded lesson reads as camp, not "Needs recording"', async () => {
+    await act(async () => { renderer = create(<SessionEntryRow {...base} attendance={{ status: 'Arrived', session_type: 'camp_full' } as Attendance} />) })
+    const rendered = JSON.stringify(renderer.toJSON())
+    expect(rendered).toContain('Camp — full day')
+    expect(rendered).not.toContain('Needs recording')
+    // The badge carries the plain style, not the amber "attention" one.
+    expect(rendered).not.toContain('badge-assess')
+  })
+})
+
 describe('AddToRegister — Creative Week reason', () => {
   const addProps = { date: '2026-12-01', dayLabel: 'Tuesday', excludeIds: new Set<string>(), creativeWeek, onAdded: vi.fn(), onClose: vi.fn() }
 
@@ -131,11 +147,27 @@ describe('AddToRegister — Creative Week reason', () => {
     await act(async () => button('Test Student')!.props.onClick())
     expect(JSON.stringify(renderer.toJSON())).toContain('Part of Creative Week — Big Bad Beast')
     const radios = renderer.root.findAllByType('input').filter((input) => input.props.type === 'radio')
-    expect(radios).toHaveLength(4)
-    await act(async () => radios[3].props.onChange())
+    expect(radios).toHaveLength(6)
+    await act(async () => radios[5].props.onChange())
     await act(async () => button('Add to register')!.props.onClick())
     expect(backend.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ student_id: 'student', date: '2026-12-01', status: 'Not Arrived', session_type: 'creative_week' }),
+      { onConflict: 'student_id,date' },
+    )
+    expect(addProps.onAdded).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers camp full and half day as reasons and records the chosen one on the new row', async () => {
+    await act(async () => { renderer = create(<AddToRegister {...addProps} creativeWeek={null} />) })
+    await act(async () => button('Test Student')!.props.onClick())
+    expect(JSON.stringify(renderer.toJSON())).toContain('Camp — full day')
+    expect(JSON.stringify(renderer.toJSON())).toContain('Camp — half day')
+    const radios = renderer.root.findAllByType('input').filter((input) => input.props.type === 'radio')
+    expect(radios).toHaveLength(5)
+    await act(async () => radios[3].props.onChange())
+    await act(async () => button('Add to register')!.props.onClick())
+    expect(backend.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ student_id: 'student', date: '2026-12-01', status: 'Not Arrived', session_type: 'camp_full' }),
       { onConflict: 'student_id,date' },
     )
     expect(addProps.onAdded).toHaveBeenCalledTimes(1)
@@ -145,7 +177,7 @@ describe('AddToRegister — Creative Week reason', () => {
     await act(async () => { renderer = create(<AddToRegister {...addProps} creativeWeek={null} />) })
     await act(async () => button('Test Student')!.props.onClick())
     const radios = renderer.root.findAllByType('input').filter((input) => input.props.type === 'radio')
-    expect(radios).toHaveLength(3)
+    expect(radios).toHaveLength(5)
     expect(JSON.stringify(renderer.toJSON())).not.toContain('Creative Week')
   })
 })

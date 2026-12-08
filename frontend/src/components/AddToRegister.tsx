@@ -21,6 +21,8 @@ const REASONS: { value: AttendanceSessionType; label: string; hint: string }[] =
   { value: 'regular', label: 'Regular session', hint: 'A normal session, added manually' },
   { value: 'catch_up', label: 'Catch-up', hint: "Making up a missed session" },
   { value: 'special', label: 'Special session', hint: 'One-off or extra session' },
+  { value: 'camp_full', label: 'Camp — full day', hint: 'A full day at camp — covers two missed sessions' },
+  { value: 'camp_half', label: 'Camp — half day', hint: 'Half a day at camp — covers one missed session' },
 ]
 
 /** Lets staff search for an existing student and add them to today's

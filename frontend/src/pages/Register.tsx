@@ -602,6 +602,8 @@ export default function Register() {
                               <Link to={`/students/${s.id}`} className="hover:underline">{s.full_name}</Link>
                               {s.attendance?.session_type === 'catch_up' && <span className="badge">Catch-up</span>}
                               {s.attendance?.session_type === 'special' && <span className="badge">Special session</span>}
+                              {s.attendance?.session_type === 'camp_full' && <span className="badge">Camp — full day</span>}
+                              {s.attendance?.session_type === 'camp_half' && <span className="badge">Camp — half day</span>}
                               {s.attendance?.session_type === 'creative_week' && <span className="badge">Creative Week</span>}
                               {!s.attendance && !isExpectedOnDate(s, date) && <span className="badge">Catch-up</span>}
                               {!expected && !s.current_lesson_id && !isRemediationDue(s.plan) && (

@@ -657,10 +657,15 @@ export default function StudentProfile() {
                         <div className="flex items-center gap-2">
                           {formatShortDate(a.date)}
                           {a.sessionNumber != null && <span className="text-xs text-slate-600">Session {a.sessionNumber}</span>}
-                          {(a.session_type === 'catch_up' || (a.catch_up && a.session_type !== 'special')) && <span className="badge">Catch-up</span>}
+                          {(a.session_type === 'catch_up' || (a.catch_up && a.session_type !== 'special' && a.session_type !== 'camp_full' && a.session_type !== 'camp_half')) && <span className="badge">Catch-up</span>}
                           {a.session_type === 'special' && <span className="badge">Special session</span>}
+                          {a.session_type === 'camp_full' && <span className="badge">Camp — full day</span>}
+                          {a.session_type === 'camp_half' && <span className="badge">Camp — half day</span>}
                           {a.session_type === 'creative_week' && <span className="badge">Creative Week</span>}
                           {a.kind === 'made_up' && <span className="badge bg-[color:var(--rt-green-tint)] text-emerald-800">Made up</span>}
+                          {a.absenceDates != null && a.absenceDates.length > 0 && (
+                            <span className="text-xs text-slate-600">Covers {a.absenceDates.map((d) => formatShortDate(d)).join(' · ')}</span>
+                          )}
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-xs text-slate-600">{a.time_in ?? '–'} → {a.time_out ?? '–'}</span>

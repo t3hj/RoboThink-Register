@@ -380,7 +380,7 @@ export default function InstructorAnalytics() {
               <ul className="max-h-48 overflow-y-auto divide-y divide-slate-100 text-sm">
                 {studentHistory.map((a) => (
                   <li key={a.id} className="py-1.5 flex items-center justify-between">
-                    <span>{formatShortDate(a.date)}{a.session_type !== 'regular' && <span className="text-slate-600"> · {a.session_type === 'catch_up' ? 'catch-up' : a.session_type === 'creative_week' ? 'Creative Week' : 'special'}</span>}</span>
+                    <span>{formatShortDate(a.date)}{a.session_type !== 'regular' && <span className="text-slate-600"> · {a.session_type === 'catch_up' ? 'catch-up' : a.session_type === 'creative_week' ? 'Creative Week' : a.session_type === 'camp_full' ? 'camp (full day)' : a.session_type === 'camp_half' ? 'camp (half day)' : 'special'}</span>}</span>
                     <StatusBadge status={a.status} />
                   </li>
                 ))}
