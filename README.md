@@ -1,7 +1,7 @@
 # RoboThink Register
 
 RoboThink Register is an internal web application for managing attendance,
-lesson progression, assessments and feedback for RoboThink teaching teams. It
+lesson progression and assessments for RoboThink teaching teams. It
 replaces a collection of manual register and progress-tracking tasks with one
 authenticated operational workflow.
 
@@ -30,7 +30,6 @@ portal.
 - Attendance, arrival/time-out and attended-session recording.
 - Lesson completion, not-finished/repeat handling and progression tracking.
 - Assessment, remediation and reassessment workflows.
-- Session-linked feedback-sheet reminders.
 - Student search, profiles, history and progress views.
 - Attendance, completion and assessment reporting.
 - Management summaries and staff-role administration.
