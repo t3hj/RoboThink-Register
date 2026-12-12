@@ -47,7 +47,7 @@ portal.
 
 Staff sign in, open the register for the relevant date, and update each
 student's attendance. For an attended session, the instructor selects the
-lesson actually taught, chooses the outcome, and records the session feedback.
+lesson actually taught and chooses the outcome.
 Completing the student's current progression lesson advances their progression;
 recording another lesson or marking a session not finished does not.
 
@@ -75,8 +75,7 @@ the wrong role, contact an administrator.
 3. Mark each student attended or absent.
 4. For an attended student, record arrival/time-out and the lesson actually
    completed or attempted.
-5. Record the feedback sheet when it has been given.
-6. Use the completeness indicator and outstanding reminders before closing the
+5. Use the completeness indicator and outstanding reminders before closing the
    register.
 
 Use the lesson picker rather than relying on a lesson number from memory. It
@@ -106,11 +105,7 @@ Bulk actions always show an eligible/skipped review before applying. They create
 or update only the records described by the selected action; review the result
 for partial failures.
 
-### Feedback and progression
-
-Each attended session has its own feedback-sheet record. Outstanding feedback
-follows the student rather than a particular weekday, so it can be completed
-at a later catch-up session.
+### Progression
 
 Progression is based on the database's current lesson and completion history.
 Administrators can use the audited change-current-lesson workflow when a
@@ -120,7 +115,7 @@ verified transfer or correction is needed.
 
 | Role | Typical access |
 | --- | --- |
-| Instructor | Day-to-day register, students, curriculum, progression, feedback and reports |
+| Instructor | Day-to-day register, students, curriculum, progression and reports |
 | Management | Centre-scoped management views, student administration, requests and Pebble import; no instructor register route |
 | Admin | Instructor capabilities plus staff management, corrections, overrides and wider centre access |
 
@@ -145,7 +140,7 @@ to make the table grants and RLS requirement explicit in a Supabase project.
   functions/RPCs.
 - **Client access:** the browser uses only the Supabase anonymous public key;
   authorisation must be enforced by RLS and database functions.
-- **Tests:** Vitest unit tests cover progression, attendance, feedback,
+- **Tests:** Vitest unit tests cover progression, attendance,
   assessment paths and bulk-action logic.
 
 ## Repository structure
@@ -199,7 +194,7 @@ npm test
 
 Important concepts include staff profiles and roles, centres and staff-centre
 assignments, students, levels and lessons, attendance, attended sessions,
-lesson records, assessments, remediation plans, feedback sheets, reports and
+lesson records, assessments, remediation plans, reports and
 audit history.
 
 RLS should allow only authenticated authorised staff to read internal tables.
@@ -224,7 +219,7 @@ seed.
 ## Project background
 
 This project was built to improve the workflow around attendance, lesson
-progression, session preparation, assessment follow-up and feedback recording.
+progression, session preparation and assessment follow-up.
 It provides a single operational view while keeping curriculum and personal
 data inside the authorised application environment.
 
